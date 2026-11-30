@@ -3,7 +3,6 @@ package com.ecom.inventory_service.controller;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -13,8 +12,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.ecom.inventory_service.model.Inventory;
 import com.ecom.inventory_service.services.InventoryService;
-
-import java.lang.Thread;
 import java.util.concurrent.CompletableFuture;
 
 @RestController
@@ -42,21 +39,21 @@ public class InventoryController {
         return inventoryService.updateByProductId(productId, inventory);
     }
 
-    @PatchMapping("/{productId}/reserve")
+    @PostMapping("/{productId}/reserve")
     public Inventory reserve(
             @PathVariable Long productId,
             @RequestParam("quantity") int quantity) {
         return inventoryService.reserveStock(productId, quantity);
     }
 
-    @PatchMapping("/{productId}/commit")
+    @PostMapping("/{productId}/commit")
     public Inventory commitReservation(
             @PathVariable Long productId,
             @RequestParam("quantity") int quantity) {
         return inventoryService.commitReservation(productId, quantity);
     }
 
-    @PatchMapping("/{productId}/release")
+    @PostMapping("/{productId}/release")
     public Inventory releaseReservation(
             @PathVariable Long productId,
             @RequestParam("quantity") int quantity) {

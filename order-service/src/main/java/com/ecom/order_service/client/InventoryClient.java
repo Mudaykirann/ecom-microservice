@@ -3,7 +3,7 @@ package com.ecom.order_service.client;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -22,17 +22,17 @@ public interface InventoryClient {
             @PathVariable("productId") Long productId,
             @RequestBody InventoryResponse inventory);
 
-    @PatchMapping("/api/inventory/{productId}/reserve")
+    @PostMapping("/api/inventory/{productId}/reserve")
     InventoryResponse reserveInventory(
             @PathVariable("productId") Long productId,
             @RequestParam("quantity") int quantity);
 
-    @PatchMapping("/api/inventory/{productId}/commit")
+    @PostMapping("/api/inventory/{productId}/commit")
     InventoryResponse commitReservation(
             @PathVariable("productId") Long productId,
             @RequestParam("quantity") int quantity);
 
-    @PatchMapping("/api/inventory/{productId}/release")
+    @PostMapping("/api/inventory/{productId}/release")
     InventoryResponse releaseReservation(
             @PathVariable("productId") Long productId,
             @RequestParam("quantity") int quantity);
