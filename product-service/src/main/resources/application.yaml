@@ -17,6 +17,10 @@ spring:
 server:
   port: 8082
 
+logging:
+  file:
+    name: logs/product-service.log
+
 eureka:
   client:
     register-with-eureka: true

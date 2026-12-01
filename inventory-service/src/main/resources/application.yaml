@@ -37,3 +37,8 @@ management:
       export:
         otlp:
           endpoint: http://otel-collector:4318/v1/metrics
+
+
+logging:
+  file:
+    name: logs/inventory-service.log

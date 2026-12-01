@@ -5,6 +5,25 @@ spring:
     gateway:
       server:
         webflux:
+          globalcors:
+            add-to-simple-url-handler-mapping: true
+            cors-configurations:
+              '[/**]':
+                allowed-origins:
+                  - http://localhost:5173
+                  - http://127.0.0.1:5173
+                allowed-methods:
+                  - GET
+                  - POST
+                  - PUT
+                  - PATCH
+                  - DELETE
+                  - OPTIONS
+                allowed-headers:
+                  - Accept
+                  - Authorization
+                  - Content-Type
+                allow-credentials: false
           routes:
             - id: ecom-order-service
               uri: lb://ecom-order-service
@@ -76,3 +95,7 @@ eureka:
       defaultZone: http://localhost:8761/eureka/
   instance:
     prefer-ip-address: true
+
+logging:
+  file:
+    name: logs/api-gateway.log
