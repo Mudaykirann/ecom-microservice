@@ -20,6 +20,13 @@ server:
 logging:
   file:
     name: logs/product-service.log
+  
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operationsSorter: method
 
 eureka:
   client:
