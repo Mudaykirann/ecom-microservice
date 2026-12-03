@@ -3,10 +3,14 @@ package com.ecom.inventory_service.services;
 import java.util.NoSuchElementException;
 
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
 
 import feign.FeignException;
 
 import com.ecom.inventory_service.client.ProductClient;
+import com.ecom.inventory_service.client.dto.InventoryMapper;
+import com.ecom.inventory_service.client.dto.InventoryRequest;
+import com.ecom.inventory_service.client.dto.InventoryResponse;
 import com.ecom.inventory_service.model.Inventory;
 import com.ecom.inventory_service.repository.InventoryRepository;
 
@@ -17,10 +21,13 @@ public class InventoryService {
 
     private final InventoryRepository inventoryRepository;
     private final ProductClient productClient;
+    private final InventoryMapper inventoryMapper;
 
-    public InventoryService(InventoryRepository inventoryRepository, ProductClient productClient) {
+    public InventoryService(InventoryRepository inventoryRepository, ProductClient productClient,
+            InventoryMapper inventoryMapper) {
         this.inventoryRepository = inventoryRepository;
         this.productClient = productClient;
+        this.inventoryMapper = inventoryMapper;
     }
 
     public String checkInventory(Long productId) {
@@ -35,74 +42,84 @@ public class InventoryService {
                 .orElse("OUT OF STOCK");
     }
 
-    public Inventory checkStock(Long productId) {
-        return inventoryRepository.findByProductId(productId)
+    public InventoryResponse checkStock(Long productId) {
+        Inventory inv = inventoryRepository.findByProductId(productId)
                 .orElseThrow(() -> new NoSuchElementException("Inventory not found for productId: " + productId));
+        return inventoryMapper.toResponse(inv);
     }
 
-    @Transactional
-    public Inventory create(Inventory inventory) {
-        if (inventory.getProductId() == null) {
+    public InventoryResponse create(InventoryRequest request) {
+        if (request.productId() == null) {
             throw new IllegalArgumentException("Product id is required");
         }
-        if (inventoryRepository.existsByProductId(inventory.getProductId())) {
-            throw new IllegalArgumentException("Inventory already exists for product id: " + inventory.getProductId());
+        if (inventoryRepository.existsByProductId(request.productId())) {
+            throw new IllegalArgumentException("Inventory already exists for product id: " + request.productId());
         }
-        validateQuantities(inventory.getStockQuantity(), inventory.getReservedQuantity());
+        validateQuantities(request.stockQuantity(), request.reservedQuantity());
         try {
-            productClient.getProductById(inventory.getProductId());
+            productClient.getProductById(request.productId());
         } catch (FeignException.NotFound ex) {
-            throw new NoSuchElementException("Product not found with id: " + inventory.getProductId());
+            throw new NoSuchElementException("Product not found with id: " + request.productId());
         }
-        return inventoryRepository.save(inventory);
+
+        Inventory inv = inventoryMapper.toEntity(request);
+        Inventory inventory = inventoryRepository.save(inv);
+        return inventoryMapper.toResponse(inventory);
+
     }
 
     @Transactional
-    public Inventory updateByProductId(Long productId, Inventory updated) {
-        validateQuantities(updated.getStockQuantity(), updated.getReservedQuantity());
+    public InventoryResponse updateByProductId(Long productId, InventoryRequest updated) {
+        validateQuantities(updated.stockQuantity(), updated.reservedQuantity());
 
         Inventory existing = inventoryRepository.findByProductId(productId)
                 .orElseThrow(() -> new NoSuchElementException("Inventory not found for productId: " + productId));
 
-        existing.setStockQuantity(updated.getStockQuantity());
-        existing.setReservedQuantity(updated.getReservedQuantity());
-        return inventoryRepository.save(existing);
+        existing.setStockQuantity(updated.stockQuantity());
+        existing.setReservedQuantity(updated.reservedQuantity());
+
+        inventoryMapper.updateEntityFromRequest(updated, existing);
+        Inventory inventory = inventoryRepository.save(existing);
+        return inventoryMapper.toResponse(inventory);
     }
 
     @Transactional
-    public Inventory reserveStock(Long productId, int quantity) {
-        validateReservationQuantity(quantity);
+    public InventoryResponse reserveStock(Long productId, int quantity) {
+        validatePositiveQuantity(quantity);
         Inventory inventory = findInventory(productId);
+
         int available = inventory.getStockQuantity() - inventory.getReservedQuantity();
         if (available < quantity) {
-            throw new IllegalArgumentException("Insufficient stock. Available: " + available);
+            throw new ResourceAccessException(
+                    "Insufficient stock for productId " + productId + ". Available: " + available);
         }
 
         inventory.setReservedQuantity(inventory.getReservedQuantity() + quantity);
-        return inventoryRepository.save(inventory);
+        return inventoryMapper.toResponse(inventoryRepository.save(inventory));
     }
 
     @Transactional
-    public Inventory commitReservation(Long productId, int quantity) {
-        validateReservationQuantity(quantity);
+    public InventoryResponse commitReservation(Long productId, int quantity) {
+        validatePositiveQuantity(quantity);
         Inventory inventory = findInventory(productId);
         validateReservedQuantity(inventory, quantity);
 
         inventory.setReservedQuantity(inventory.getReservedQuantity() - quantity);
         inventory.setStockQuantity(inventory.getStockQuantity() - quantity);
-        return inventoryRepository.save(inventory);
+        return inventoryMapper.toResponse(inventoryRepository.save(inventory));
     }
 
     @Transactional
-    public Inventory releaseReservation(Long productId, int quantity) {
-        validateReservationQuantity(quantity);
+    public InventoryResponse releaseReservation(Long productId, int quantity) {
+        validatePositiveQuantity(quantity);
         Inventory inventory = findInventory(productId);
         validateReservedQuantity(inventory, quantity);
 
         inventory.setReservedQuantity(inventory.getReservedQuantity() - quantity);
-        return inventoryRepository.save(inventory);
+        return inventoryMapper.toResponse(inventoryRepository.save(inventory));
     }
 
+    @Transactional
     public boolean delete(Long id) {
         if (inventoryRepository.existsById(id)) {
             inventoryRepository.deleteById(id);
@@ -111,7 +128,7 @@ public class InventoryService {
         return false;
     }
 
-    private void validateQuantities(int stockQuantity, int reservedQuantity) {
+    private void validateQuantities(Integer stockQuantity, Integer reservedQuantity) {
         if (stockQuantity < 0) {
             throw new IllegalArgumentException("Stock quantity cannot be negative");
         }
@@ -128,7 +145,7 @@ public class InventoryService {
                 .orElseThrow(() -> new NoSuchElementException("Inventory not found for productId: " + productId));
     }
 
-    private void validateReservationQuantity(int quantity) {
+    private void validatePositiveQuantity(int quantity) {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Reservation quantity must be greater than zero");
         }
