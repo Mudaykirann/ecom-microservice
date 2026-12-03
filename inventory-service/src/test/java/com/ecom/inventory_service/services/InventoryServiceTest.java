@@ -15,6 +15,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.ecom.inventory_service.client.ProductClient;
+import com.ecom.inventory_service.client.dto.InventoryResponse;
 import com.ecom.inventory_service.model.Inventory;
 import com.ecom.inventory_service.repository.InventoryRepository;
 
@@ -39,10 +40,10 @@ class InventoryServiceTest {
         when(inventoryRepository.findByProductId(42L)).thenReturn(Optional.of(inventory));
         when(inventoryRepository.save(inventory)).thenReturn(inventory);
 
-        Inventory result = inventoryService.reserveStock(42L, 2);
+        InventoryResponse result = inventoryService.reserveStock(42L, 2);
 
-        assertEquals(10, result.getStockQuantity());
-        assertEquals(5, result.getReservedQuantity());
+        assertEquals(10, result.stockQuantity());
+        assertEquals(5, result.reservedQuantity());
         verify(inventoryRepository).save(inventory);
     }
 
