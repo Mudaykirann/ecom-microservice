@@ -12,6 +12,8 @@ import org.springframework.stereotype.Service;
 import com.ecom.order_service.client.InventoryClient;
 import com.ecom.order_service.client.ProductClient;
 import com.ecom.order_service.dto.AddOrderItemRequest;
+import com.ecom.order_service.dto.OrderItemResponse;
+import com.ecom.order_service.dto.OrderMapper;
 import com.ecom.order_service.dto.OrderResponse;
 import com.ecom.order_service.model.Order;
 import com.ecom.order_service.model.OrderItem;
@@ -26,13 +28,15 @@ public class OrderService {
     private final InventoryClient inventoryClient;
     private final ProductClient productClient;
     private final OrderItemRepository orderItemRepository;
+    private final OrderMapper orderMapper;
 
     public OrderService(InventoryClient inventoryClient, ProductClient productClient,
-            OrderRepository orderRepository, OrderItemRepository orderItemRepository) {
+            OrderRepository orderRepository, OrderItemRepository orderItemRepository, OrderMapper orderMapper) {
         this.inventoryClient = inventoryClient;
         this.productClient = productClient;
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
+        this.orderMapper = orderMapper;
     }
 
     public String placeOrder(Long productId) {
@@ -46,15 +50,17 @@ public class OrderService {
         return "Order Placed Successfully";
     }
 
-    public Order createOrder() {
+    public OrderResponse createOrder() {
         Order order = new Order();
         order.setStatus(OrderStatus.PENDING);
         order.setTotalAmount(BigDecimal.ZERO);
-        return orderRepository.save(order);
+        Order savedOrder = orderRepository.save(order);
+
+        return orderMapper.toOrderResponse(savedOrder, List.of());
     }
 
     @Transactional
-    public OrderItem addOrderItem(Long orderId, AddOrderItemRequest request) {
+    public OrderItemResponse addOrderItem(Long orderId, AddOrderItemRequest request) {
         if (request.productId() == null) {
             throw new IllegalArgumentException("Product id is required");
         }
@@ -80,10 +86,11 @@ public class OrderService {
         orderItem.setQuantity(request.quantity());
         orderItem.setPriceAtPurchase(BigDecimal.valueOf(product.productPrice()));
         OrderItem saved = orderItemRepository.save(orderItem);
+
         recalculateTotalAmount(orderId);
         inventoryClient.reserveInventory(request.productId(), request.quantity());
 
-        return saved;
+        return orderMapper.toOrderItemResponse(saved);
     }
 
     @Transactional
@@ -124,8 +131,13 @@ public class OrderService {
     public OrderResponse getOrder(Long orderId) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new NoSuchElementException("Order not found with id: " + orderId));
-        return new OrderResponse(order.getId(), order.getStatus(), order.getTotalAmount(),
-                orderItemRepository.findByOrderId(orderId));
+        List<OrderItem> items = orderItemRepository.findByOrderId(orderId);
+
+        List<OrderItemResponse> itemResponses = items.stream()
+                .map(orderMapper::toOrderItemResponse)
+                .toList();
+
+        return orderMapper.toOrderResponse(order, itemResponses);
     }
 
     public void recalculateTotalAmount(Long orderId) {
