@@ -4,7 +4,7 @@ import java.lang.reflect.Type;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.ecom.order_service.config.InventoryResponse;
+import com.ecom.order_service.dto.InventoryResponse;
 
 import feign.RequestTemplate;
 import feign.codec.Encoder;
@@ -23,9 +23,9 @@ public class CustomInventoryEncoder implements Encoder {
         try {
             if (object instanceof InventoryResponse inventory) {
                 Map<String, Object> map = new HashMap<>();
-                map.put("productId", inventory.getProductId());
-                map.put("stockQuantity", inventory.getStockQuantity());
-                map.put("reservedQuantity", inventory.getReservedQuantity());
+                map.put("productId", inventory.productId());
+                map.put("stockQuantity", inventory.stockQuantit());
+                map.put("reservedQuantity", inventory.reservedQuantity());
 
                 String json = objectMapper.writeValueAsString(map);
                 template.body(json);

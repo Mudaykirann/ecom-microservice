@@ -19,9 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 import feign.FeignException;
 
 import com.ecom.order_service.dto.AddOrderItemRequest;
+import com.ecom.order_service.dto.OrderItemResponse;
 import com.ecom.order_service.dto.OrderResponse;
-import com.ecom.order_service.model.Order;
-import com.ecom.order_service.model.OrderItem;
 import com.ecom.order_service.model.OrderStatus;
 import com.ecom.order_service.services.OrderService;
 
@@ -47,10 +46,10 @@ public class OrderController {
     }
 
     @PostMapping
-    public ResponseEntity<Order> createOrder() {
-        Order created = orderService.createOrder();
+    public ResponseEntity<OrderResponse> createOrder() {
+        OrderResponse created = orderService.createOrder();
         return ResponseEntity
-                .created(URI.create("/api/v1/orders/" + created.getId()))
+                .created(URI.create("/api/v1/orders/" + created.id()))
                 .body(created);
     }
 
@@ -60,7 +59,7 @@ public class OrderController {
     }
 
     @PostMapping("/{orderId}/items")
-    public ResponseEntity<OrderItem> addOrderItem(
+    public ResponseEntity<OrderItemResponse> addOrderItem(
             @PathVariable Long orderId,
             @RequestBody AddOrderItemRequest orderItem) {
         var saved = orderService.addOrderItem(orderId, orderItem);

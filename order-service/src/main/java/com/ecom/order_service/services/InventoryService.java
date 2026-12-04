@@ -6,7 +6,7 @@ import org.springframework.resilience.annotation.Retryable;
 import org.springframework.stereotype.Service;
 
 import com.ecom.order_service.client.InventoryClient;
-import com.ecom.order_service.config.InventoryResponse;
+import com.ecom.order_service.dto.InventoryResponse;
 
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.ratelimiter.RequestNotPermitted;
