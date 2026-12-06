@@ -6,8 +6,9 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestParam;
 import com.ecom.order_service.client.config.InventoryFeignClientConfig;
+import com.ecom.order_service.dto.InventoryReservationActionRequest;
+import com.ecom.order_service.dto.InventoryReservationRequest;
 import com.ecom.order_service.dto.InventoryResponse;
 
 @FeignClient(name = "ECOM-INVENTORY-SERVICE", configuration = InventoryFeignClientConfig.class)
@@ -22,17 +23,13 @@ public interface InventoryClient {
                         @RequestBody InventoryResponse inventory);
 
         @PostMapping("/api/inventory/{productId}/reserve")
-        InventoryResponse reserveInventory(
+        InventoryResponse reserveOrderItem(
                         @PathVariable("productId") Long productId,
-                        @RequestParam("quantity") int quantity);
+                        @RequestBody InventoryReservationRequest request);
 
-        @PostMapping("/api/inventory/{productId}/commit")
-        InventoryResponse commitReservation(
-                        @PathVariable("productId") Long productId,
-                        @RequestParam("quantity") int quantity);
+        @PostMapping("/api/inventory/commit")
+        InventoryResponse commitOrderItem(@RequestBody InventoryReservationActionRequest request);
 
-        @PostMapping("/api/inventory/{productId}/release")
-        InventoryResponse releaseReservation(
-                        @PathVariable("productId") Long productId,
-                        @RequestParam("quantity") int quantity);
+        @PostMapping("/api/inventory/release")
+        InventoryResponse releaseOrderItem(@RequestBody InventoryReservationActionRequest request);
 }

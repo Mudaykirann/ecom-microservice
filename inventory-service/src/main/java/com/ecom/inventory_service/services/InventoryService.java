@@ -3,7 +3,6 @@ package com.ecom.inventory_service.services;
 import java.util.NoSuchElementException;
 
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.ResourceAccessException;
 
 import feign.FeignException;
 
@@ -11,8 +10,12 @@ import com.ecom.inventory_service.client.ProductClient;
 import com.ecom.inventory_service.client.dto.InventoryMapper;
 import com.ecom.inventory_service.client.dto.InventoryRequest;
 import com.ecom.inventory_service.client.dto.InventoryResponse;
+import com.ecom.inventory_service.client.dto.ReservationState;
+import com.ecom.inventory_service.exception.InsufficientOrMissingStockException;
 import com.ecom.inventory_service.model.Inventory;
+import com.ecom.inventory_service.model.InventoryReservation;
 import com.ecom.inventory_service.repository.InventoryRepository;
+import com.ecom.inventory_service.repository.InventoryReservationRepository;
 
 import jakarta.transaction.Transactional;
 
@@ -22,12 +25,14 @@ public class InventoryService {
     private final InventoryRepository inventoryRepository;
     private final ProductClient productClient;
     private final InventoryMapper inventoryMapper;
+    private final InventoryReservationRepository inventoryReservationRepository;
 
     public InventoryService(InventoryRepository inventoryRepository, ProductClient productClient,
-            InventoryMapper inventoryMapper) {
+            InventoryMapper inventoryMapper, InventoryReservationRepository inventoryReservationRepository) {
         this.inventoryRepository = inventoryRepository;
         this.productClient = productClient;
         this.inventoryMapper = inventoryMapper;
+        this.inventoryReservationRepository = inventoryReservationRepository;
     }
 
     public String checkInventory(Long productId) {
@@ -84,39 +89,108 @@ public class InventoryService {
     }
 
     @Transactional
-    public InventoryResponse reserveStock(Long productId, int quantity) {
+    public InventoryResponse reserveStock(Long productId, int quantity, Long orderId, Long orderItemId)
+            throws InsufficientOrMissingStockException {
         validatePositiveQuantity(quantity);
-        Inventory inventory = findInventory(productId);
+        validatePositiveReservationReference(orderId, "Order id");
+        validatePositiveReservationReference(orderItemId, "Order item id");
 
-        int available = inventory.getStockQuantity() - inventory.getReservedQuantity();
-        if (available < quantity) {
-            throw new ResourceAccessException(
-                    "Insufficient stock for productId " + productId + ". Available: " + available);
+        int updatedRows = inventoryRepository.reserveStock(productId, quantity);
+
+        if (updatedRows == 0) {
+            throw new InsufficientOrMissingStockException();
         }
 
-        inventory.setReservedQuantity(inventory.getReservedQuantity() + quantity);
-        return inventoryMapper.toResponse(inventoryRepository.save(inventory));
+        InventoryReservation inventoryReservation = new InventoryReservation();
+
+        inventoryReservation.setProductId(productId);
+        inventoryReservation.setOrderId(orderId);
+        inventoryReservation.setOrderItemId(orderItemId);
+        inventoryReservation.setQuantity(quantity);
+        inventoryReservation.setState(ReservationState.RESERVED);
+        inventoryReservationRepository.save(inventoryReservation);
+
+        Inventory inventory = findInventory(productId);
+        return inventoryMapper.toResponse(inventory);
     }
 
     @Transactional
-    public InventoryResponse commitReservation(Long productId, int quantity) {
-        validatePositiveQuantity(quantity);
-        Inventory inventory = findInventory(productId);
-        validateReservedQuantity(inventory, quantity);
+    public InventoryResponse commitReservation(Long orderId, Long orderItemId) {
+        validatePositiveReservationReference(orderId, "Order id");
+        validatePositiveReservationReference(orderItemId, "Order item id");
 
-        inventory.setReservedQuantity(inventory.getReservedQuantity() - quantity);
-        inventory.setStockQuantity(inventory.getStockQuantity() - quantity);
-        return inventoryMapper.toResponse(inventoryRepository.save(inventory));
+        InventoryReservation reservation = inventoryReservationRepository
+                .findByOrderIdAndOrderItemId(orderId, orderItemId)
+                .orElseThrow(() -> new NoSuchElementException(
+                        "Reservation not found for orderId: " + orderId + " and orderItemId: " + orderItemId));
+
+        if (reservation.getState() == ReservationState.COMMITTED) {
+            return inventoryMapper.toResponse(findInventory(reservation.getProductId()));
+        }
+
+        if (reservation.getState() == ReservationState.RELEASED) {
+            throw new IllegalStateException(
+                    "Cannot commit RELEASED reservation for orderId: " + orderId + " and orderItemId: " + orderItemId);
+        }
+
+        int updatedRows = inventoryReservationRepository.changeReservationState(
+                orderId, orderItemId, ReservationState.RESERVED, ReservationState.COMMITTED);
+
+        if (updatedRows == 0) {
+            return handleZeroUpdatedRows(orderId, orderItemId,
+                    ReservationState.COMMITTED, ReservationState.RELEASED);
+        }
+
+        int inventoryRows = inventoryRepository.commitReservedStock(
+                reservation.getProductId(), reservation.getQuantity());
+        if (inventoryRows == 0) {
+            throw new IllegalStateException(
+                    "Reserved inventory could not be committed for orderId: " + orderId
+                            + " and orderItemId: " + orderItemId);
+        }
+
+        Inventory inventory = findInventory(reservation.getProductId());
+        return inventoryMapper.toResponse(inventory);
     }
 
     @Transactional
-    public InventoryResponse releaseReservation(Long productId, int quantity) {
-        validatePositiveQuantity(quantity);
-        Inventory inventory = findInventory(productId);
-        validateReservedQuantity(inventory, quantity);
+    public InventoryResponse releaseReservation(Long orderId, Long orderItemId) {
+        validatePositiveReservationReference(orderId, "Order id");
+        validatePositiveReservationReference(orderItemId, "Order item id");
 
-        inventory.setReservedQuantity(inventory.getReservedQuantity() - quantity);
-        return inventoryMapper.toResponse(inventoryRepository.save(inventory));
+        InventoryReservation reservation = inventoryReservationRepository
+                .findByOrderIdAndOrderItemId(orderId, orderItemId)
+                .orElseThrow(() -> new NoSuchElementException(
+                        "Reservation not found for orderId: " + orderId + " and orderItemId: " + orderItemId));
+
+        if (reservation.getState() == ReservationState.RELEASED) {
+            return inventoryMapper.toResponse(findInventory(reservation.getProductId()));
+        }
+
+        if (reservation.getState() == ReservationState.COMMITTED) {
+            throw new IllegalStateException(
+                    "Cannot release COMMITTED reservation for orderId: " + orderId + " and orderItemId: "
+                            + orderItemId);
+        }
+
+        int updatedRows = inventoryReservationRepository.changeReservationState(
+                orderId, orderItemId, ReservationState.RESERVED, ReservationState.RELEASED);
+
+        if (updatedRows == 0) {
+            return handleZeroUpdatedRows(orderId, orderItemId,
+                    ReservationState.RELEASED, ReservationState.COMMITTED);
+        }
+
+        int inventoryRows = inventoryRepository.releaseReservedStock(
+                reservation.getProductId(), reservation.getQuantity());
+        if (inventoryRows == 0) {
+            throw new IllegalStateException(
+                    "Reserved inventory could not be released for orderId: " + orderId
+                            + " and orderItemId: " + orderItemId);
+        }
+
+        Inventory inventory = findInventory(reservation.getProductId());
+        return inventoryMapper.toResponse(inventory);
     }
 
     @Transactional
@@ -151,9 +225,35 @@ public class InventoryService {
         }
     }
 
-    private void validateReservedQuantity(Inventory inventory, int quantity) {
-        if (inventory.getReservedQuantity() < quantity) {
-            throw new IllegalArgumentException("Cannot adjust more reserved stock than currently reserved");
+    private void validatePositiveReservationReference(Long value, String name) {
+        if (value == null || value <= 0) {
+            throw new IllegalArgumentException(name + " must be greater than zero");
         }
+    }
+
+    private InventoryResponse handleZeroUpdatedRows(
+            Long orderId,
+            Long orderItemId,
+            ReservationState targetState,
+            ReservationState oppositeTerminalState) {
+
+        InventoryReservation latest = inventoryReservationRepository
+                .findByOrderIdAndOrderItemId(orderId, orderItemId)
+                .orElseThrow(() -> new NoSuchElementException(
+                        "Reservation not found for orderId: " + orderId + " and orderItemId: " + orderItemId));
+
+        if (latest.getState() == targetState) {
+            return inventoryMapper.toResponse(findInventory(latest.getProductId()));
+        }
+
+        if (latest.getState() == oppositeTerminalState) {
+            throw new IllegalStateException(
+                    "Cannot transition reservation from " + oppositeTerminalState + " to " + targetState
+                            + " for orderId: " + orderId + " and orderItemId: " + orderItemId);
+        }
+
+        throw new IllegalStateException(
+                "Reservation is no longer in RESERVED state for orderId: " + orderId + " and orderItemId: "
+                        + orderItemId);
     }
 }

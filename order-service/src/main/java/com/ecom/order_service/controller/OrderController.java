@@ -39,9 +39,6 @@ public class OrderController {
     public ResponseEntity<String> placeOrder(
             @PathVariable Long productId) {
         String result = orderService.placeOrder(productId);
-        if ("Product is Out of Stock".equalsIgnoreCase(result)) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(result);
-        }
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 

@@ -1,9 +1,7 @@
 package com.ecom.order_service.services;
 
 import java.math.BigDecimal;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 
 import jakarta.transaction.Transactional;
@@ -12,6 +10,8 @@ import org.springframework.stereotype.Service;
 import com.ecom.order_service.client.InventoryClient;
 import com.ecom.order_service.client.ProductClient;
 import com.ecom.order_service.dto.AddOrderItemRequest;
+import com.ecom.order_service.dto.InventoryReservationActionRequest;
+import com.ecom.order_service.dto.InventoryReservationRequest;
 import com.ecom.order_service.dto.OrderItemResponse;
 import com.ecom.order_service.dto.OrderMapper;
 import com.ecom.order_service.dto.OrderResponse;
@@ -40,13 +40,9 @@ public class OrderService {
     }
 
     public String placeOrder(Long productId) {
-        try {
-            inventoryClient.reserveInventory(productId, 1);
-        } catch (feign.FeignException.BadRequest ex) {
-            return "Product is Out of Stock";
-        }
-
-        inventoryClient.commitReservation(productId, 1);
+        OrderResponse order = createOrder();
+        addOrderItem(order.id(), new AddOrderItemRequest(productId, 1));
+        updateOrderStatus(order.id(), OrderStatus.COMPLETED);
         return "Order Placed Successfully";
     }
 
@@ -88,7 +84,8 @@ public class OrderService {
         OrderItem saved = orderItemRepository.save(orderItem);
 
         recalculateTotalAmount(orderId);
-        inventoryClient.reserveInventory(request.productId(), request.quantity());
+        inventoryClient.reserveOrderItem(request.productId(),
+                new InventoryReservationRequest(orderId, saved.getId(), request.quantity()));
 
         return orderMapper.toOrderItemResponse(saved);
     }
@@ -110,16 +107,13 @@ public class OrderService {
             throw new IllegalStateException("Cannot complete an order without items");
         }
 
-        Map<Long, Integer> quantitiesByProduct = new HashMap<>();
         for (OrderItem item : items) {
-            quantitiesByProduct.merge(item.getProductId(), item.getQuantity(), Integer::sum);
-        }
-
-        for (Map.Entry<Long, Integer> entry : quantitiesByProduct.entrySet()) {
+            InventoryReservationActionRequest request = new InventoryReservationActionRequest(
+                    orderId, item.getId());
             if (newStatus == OrderStatus.COMPLETED) {
-                inventoryClient.commitReservation(entry.getKey(), entry.getValue());
+                inventoryClient.commitOrderItem(request);
             } else {
-                inventoryClient.releaseReservation(entry.getKey(), entry.getValue());
+                inventoryClient.releaseOrderItem(request);
             }
         }
 

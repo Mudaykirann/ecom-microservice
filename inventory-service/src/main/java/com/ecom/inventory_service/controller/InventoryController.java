@@ -7,13 +7,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ecom.inventory_service.client.dto.InventoryRequest;
 import com.ecom.inventory_service.client.dto.InventoryResponse;
+import com.ecom.inventory_service.exception.InsufficientOrMissingStockException;
 import com.ecom.inventory_service.services.InventoryService;
 import java.util.concurrent.CompletableFuture;
 
@@ -46,26 +46,31 @@ public class InventoryController {
     @PostMapping("/{productId}/reserve")
     public ResponseEntity<InventoryResponse> reserve(
             @PathVariable Long productId,
-            @RequestParam("quantity") int quantity) {
-        return ResponseEntity.ok(inventoryService.reserveStock(productId, quantity));
+            @RequestBody ReserveRequest request) throws InsufficientOrMissingStockException {
+        return ResponseEntity.ok(inventoryService.reserveStock(
+                productId, request.quantity(), request.orderId(), request.orderItemId()));
     }
 
-    @PostMapping("/{productId}/commit")
+    @PostMapping("/commit")
     public ResponseEntity<InventoryResponse> commitReservation(
-            @PathVariable Long productId,
-            @RequestParam("quantity") int quantity) {
-        return ResponseEntity.ok(inventoryService.commitReservation(productId, quantity));
+            @RequestBody ReservationActionRequest request) {
+        return ResponseEntity.ok(inventoryService.commitReservation(request.orderId(), request.orderItemId()));
     }
 
-    @PostMapping("/{productId}/release")
+    @PostMapping("/release")
     public ResponseEntity<InventoryResponse> releaseReservation(
-            @PathVariable Long productId,
-            @RequestParam("quantity") int quantity) {
-        return ResponseEntity.ok(inventoryService.releaseReservation(productId, quantity));
+            @RequestBody ReservationActionRequest request) {
+        return ResponseEntity.ok(inventoryService.releaseReservation(request.orderId(), request.orderItemId()));
     }
 
     @DeleteMapping("/{id}")
     public boolean delete(@PathVariable Long id) {
         return inventoryService.delete(id);
+    }
+
+    public record ReserveRequest(Long orderId, Long orderItemId, int quantity) {
+    }
+
+    public record ReservationActionRequest(Long orderId, Long orderItemId) {
     }
 }
