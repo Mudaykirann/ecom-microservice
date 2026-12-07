@@ -3,6 +3,8 @@ package com.ecom.order_service.controller;
 import java.net.URI;
 import java.util.NoSuchElementException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -28,6 +30,8 @@ import com.ecom.order_service.services.OrderService;
 @RequestMapping("/api/v1/orders")
 @Validated
 public class OrderController {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderController.class);
 
     private final OrderService orderService;
 
@@ -97,13 +101,23 @@ public class OrderController {
 
     @ExceptionHandler(FeignException.class)
     public ResponseEntity<ErrorResponse> handleDownstreamFailure(FeignException ex) {
+        log.error("Downstream Feign request failed with status {}", ex.status(), ex);
         HttpStatus status = switch (ex.status()) {
             case 400, 422 -> HttpStatus.CONFLICT;
             case 409 -> HttpStatus.CONFLICT;
             default -> HttpStatus.BAD_GATEWAY;
         };
+        String message = ex.status() == 409 && isInventoryReservation(ex)
+                ? "Inventory reservation rejected: product inventory is missing or available stock is insufficient."
+                : "A dependent service request failed. Check the Order service logs for details.";
         return ResponseEntity.status(status)
-                .body(new ErrorResponse(status.value(), "A dependent service request failed"));
+                .body(new ErrorResponse(status.value(), message));
+    }
+
+    private boolean isInventoryReservation(FeignException ex) {
+        return ex.request() != null
+                && ex.request().url().contains("/api/inventory/")
+                && ex.request().url().endsWith("/reserve");
     }
 
     public record StatusUpdateResponse(Long orderId, OrderStatus status, String message) {

@@ -37,3 +37,70 @@
 #GET http://localhost:9090/inventory/1
 
 
+
+# @name createProduct
+POST http://localhost:8082/products
+Content-Type: application/json
+
+{
+  "productName": "Mouse Pad",
+  "productDescription": "Electronic mouse pad",
+  "productPrice": 10
+}
+
+###
+@productId = {{createProduct.response.body.$.productId}}
+
+# @name createInventory
+POST http://localhost:8081/api/inventory
+Content-Type: application/json
+
+{
+  "productId": {{productId}},
+  "stockQuantity": 2,
+  "reservedQuantity": 0
+}
+
+###
+# @name createOrder
+POST http://localhost:8080/api/v1/orders
+
+###
+@orderId = {{createOrder.response.body.$.id}}
+
+# @name addOrderItem
+POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+Content-Type: application/json
+
+{
+  "productId": {{productId}},
+  "quantity": 1
+}
+
+###
+@orderItemId = {{addOrderItem.response.body.$.id}}
+
+# Check: stock 2, reserved 1, available 1
+GET http://localhost:8081/api/inventory/{{productId}}
+
+###
+# Completes the order and commits its reservation
+PATCH http://localhost:8080/api/v1/orders/{{orderId}}/status?newStatus=COMPLETED
+
+###
+# Check: stock 1, reserved 0, available 1
+GET http://localhost:8081/api/inventory/{{productId}}
+
+###
+# Replay the same commit directly; it should not deduct stock again
+POST http://localhost:8081/api/inventory/commit
+Content-Type: application/json
+
+{
+  "orderId": {{orderId}},
+  "orderItemId": {{orderItemId}}
+}
+
+###
+# Check: still stock 1, reserved 0, available 1
+GET http://localhost:8081/api/inventory/{{productId}}
