@@ -10,29 +10,25 @@ import feign.RequestTemplate;
 import feign.codec.Encoder;
 import tools.jackson.databind.ObjectMapper;
 
-// Update this import to match where InventoryResponse is located in your project:
-// import com.ecom.order_service.dto.InventoryResponse;
-
 public class CustomInventoryEncoder implements Encoder {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final Encoder fallbackEncoder = new Encoder.Default();
 
     @Override
     public void encode(Object object, Type bodyType, RequestTemplate template) {
         try {
+            Object body = object;
             if (object instanceof InventoryResponse inventory) {
                 Map<String, Object> map = new HashMap<>();
                 map.put("productId", inventory.productId());
-                map.put("stockQuantity", inventory.stockQuantit());
+                map.put("stockQuantity", inventory.stockQuantity());
                 map.put("reservedQuantity", inventory.reservedQuantity());
-
-                String json = objectMapper.writeValueAsString(map);
-                template.body(json);
-                template.header("Content-Type", "application/json");
-                return;
+                body = map;
             }
-            fallbackEncoder.encode(object, bodyType, template);
+
+            String json = objectMapper.writeValueAsString(body);
+            template.body(json);
+            template.header("Content-Type", "application/json");
         } catch (Exception e) {
             throw new RuntimeException("Failed to encode request body", e);
         }

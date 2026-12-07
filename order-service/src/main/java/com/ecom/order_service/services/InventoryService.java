@@ -46,6 +46,6 @@ public class InventoryService {
 
     public CompletableFuture<InventoryResponse> getInventoryFallback(Long productId, RequestNotPermitted ex) {
         System.out.println("Time limit hit for productID: " + productId + " - returning fallback");
-        return CompletableFuture.completedFuture(new InventoryResponse(productId, 0, 0));
+        return CompletableFuture.completedFuture(new InventoryResponse(null, productId, 0, 0, 0));
     }
 }

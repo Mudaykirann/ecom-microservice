@@ -9,6 +9,6 @@ import com.ecom.order_service.client.dto.ProductResponse;
 @FeignClient(name = "ecom-product-service")
 public interface ProductClient {
 
-    @GetMapping("/api/products/{id}")
+    @GetMapping("/products/{id}")
     ProductResponse getProductById(@PathVariable("id") Long id);
 }

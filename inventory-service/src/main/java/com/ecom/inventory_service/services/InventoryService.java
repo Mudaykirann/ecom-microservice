@@ -98,7 +98,7 @@ public class InventoryService {
         int updatedRows = inventoryRepository.reserveStock(productId, quantity);
 
         if (updatedRows == 0) {
-            throw new InsufficientOrMissingStockException();
+            throw new InsufficientOrMissingStockException(productId, quantity);
         }
 
         InventoryReservation inventoryReservation = new InventoryReservation();
