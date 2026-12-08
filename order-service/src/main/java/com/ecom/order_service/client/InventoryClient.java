@@ -6,6 +6,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+
 import com.ecom.order_service.client.config.InventoryFeignClientConfig;
 import com.ecom.order_service.dto.InventoryReservationActionRequest;
 import com.ecom.order_service.dto.InventoryReservationRequest;
@@ -24,6 +26,7 @@ public interface InventoryClient {
 
         @PostMapping("/api/inventory/{productId}/reserve")
         InventoryResponse reserveOrderItem(
+                        @RequestHeader("Idempotency-Key") String downstreamKey,
                         @PathVariable("productId") Long productId,
                         @RequestBody InventoryReservationRequest request);
 
