@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,14 +42,16 @@ public class OrderController {
 
     @PostMapping("/place/{productId}")
     public ResponseEntity<String> placeOrder(
-            @PathVariable Long productId) {
-        String result = orderService.placeOrder(productId);
+            @PathVariable Long productId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        String result = orderService.placeOrder(productId, idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 
     @PostMapping
-    public ResponseEntity<OrderResponse> createOrder() {
-        OrderResponse created = orderService.createOrder();
+    public ResponseEntity<OrderResponse> createOrder(
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        OrderResponse created = orderService.createOrder(idempotencyKey);
         return ResponseEntity
                 .created(URI.create("/api/v1/orders/" + created.id()))
                 .body(created);
@@ -62,8 +65,9 @@ public class OrderController {
     @PostMapping("/{orderId}/items")
     public ResponseEntity<OrderItemResponse> addOrderItem(
             @PathVariable Long orderId,
+            @RequestHeader("Idempotency-Key") String downstreamKey,
             @RequestBody AddOrderItemRequest orderItem) {
-        var saved = orderService.addOrderItem(orderId, orderItem);
+        var saved = orderService.addOrderItem(orderId, orderItem, downstreamKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
