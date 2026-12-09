@@ -2,6 +2,8 @@ package com.ecom.inventory_service.services;
 
 import java.util.NoSuchElementException;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 
 import feign.FeignException;
@@ -26,13 +28,16 @@ public class InventoryService {
     private final ProductClient productClient;
     private final InventoryMapper inventoryMapper;
     private final InventoryReservationRepository inventoryReservationRepository;
+    private final ObjectMapper objectMapper;
 
     public InventoryService(InventoryRepository inventoryRepository, ProductClient productClient,
-            InventoryMapper inventoryMapper, InventoryReservationRepository inventoryReservationRepository) {
+            InventoryMapper inventoryMapper, InventoryReservationRepository inventoryReservationRepository,
+            ObjectMapper objectMapper) {
         this.inventoryRepository = inventoryRepository;
         this.productClient = productClient;
         this.inventoryMapper = inventoryMapper;
         this.inventoryReservationRepository = inventoryReservationRepository;
+        this.objectMapper = objectMapper;
     }
 
     public String checkInventory(Long productId) {
@@ -89,11 +94,24 @@ public class InventoryService {
     }
 
     @Transactional
-    public InventoryResponse reserveStock(Long productId, int quantity, Long orderId, Long orderItemId)
+    public InventoryResponse reserveStock(String idempotencyKey, Long productId, int quantity, Long orderId,
+            Long orderItemId)
             throws InsufficientOrMissingStockException {
+        validateIdempotencyKey(idempotencyKey);
         validatePositiveQuantity(quantity);
         validatePositiveReservationReference(orderId, "Order id");
         validatePositiveReservationReference(orderItemId, "Order item id");
+
+        InventoryReservation existingByKey = inventoryReservationRepository.findByIdempotencyKey(idempotencyKey)
+                .orElse(null);
+        if (existingByKey != null) {
+            return replayReservation(existingByKey, productId, quantity, orderId, orderItemId);
+        }
+
+        if (inventoryReservationRepository.findByOrderIdAndOrderItemId(orderId, orderItemId).isPresent()) {
+            throw new IllegalStateException(
+                    "A reservation already exists for this order item; retry using its original Idempotency-Key");
+        }
 
         int updatedRows = inventoryRepository.reserveStock(productId, quantity);
 
@@ -107,11 +125,15 @@ public class InventoryService {
         inventoryReservation.setOrderId(orderId);
         inventoryReservation.setOrderItemId(orderItemId);
         inventoryReservation.setQuantity(quantity);
+        inventoryReservation.setIdempotencyKey(idempotencyKey);
         inventoryReservation.setState(ReservationState.RESERVED);
-        inventoryReservationRepository.save(inventoryReservation);
 
         Inventory inventory = findInventory(productId);
-        return inventoryMapper.toResponse(inventory);
+        InventoryResponse response = inventoryMapper.toResponse(inventory);
+        inventoryReservation.setResponseBody(serialize(response));
+        inventoryReservationRepository.saveAndFlush(inventoryReservation);
+
+        return response;
     }
 
     @Transactional
@@ -222,6 +244,46 @@ public class InventoryService {
     private void validatePositiveQuantity(int quantity) {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Reservation quantity must be greater than zero");
+        }
+    }
+
+    private void validateIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new IllegalArgumentException("Idempotency-Key header is required");
+        }
+        if (idempotencyKey.length() > 255) {
+            throw new IllegalArgumentException("Idempotency-Key must not exceed 255 characters");
+        }
+    }
+
+    private InventoryResponse replayReservation(
+            InventoryReservation reservation,
+            Long productId,
+            int quantity,
+            Long orderId,
+            Long orderItemId) {
+        if (!reservation.getProductId().equals(productId)
+                || !reservation.getQuantity().equals(quantity)
+                || !reservation.getOrderId().equals(orderId)
+                || !reservation.getOrderItemId().equals(orderItemId)) {
+            throw new IllegalStateException(
+                    "Idempotency-Key was already used with different reservation details");
+        }
+        if (reservation.getResponseBody() == null) {
+            throw new IllegalStateException("Saved reservation has no replay response");
+        }
+        try {
+            return objectMapper.readValue(reservation.getResponseBody(), InventoryResponse.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to read saved reservation response", e);
+        }
+    }
+
+    private String serialize(InventoryResponse response) {
+        try {
+            return objectMapper.writeValueAsString(response);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to save reservation response", e);
         }
     }
 

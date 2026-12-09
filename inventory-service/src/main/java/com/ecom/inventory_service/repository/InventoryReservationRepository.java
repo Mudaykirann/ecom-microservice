@@ -14,6 +14,8 @@ import com.ecom.inventory_service.model.InventoryReservation;
 @Repository
 public interface InventoryReservationRepository extends JpaRepository<InventoryReservation, Long> {
 
+    Optional<InventoryReservation> findByIdempotencyKey(String idempotencyKey);
+
     Optional<InventoryReservation> findByOrderIdAndOrderItemId(Long orderId, Long orderItemId);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)

@@ -42,6 +42,12 @@ public class InventoryReservation {
     @Column(name = "quantity", nullable = false)
     private Integer quantity;
 
+    @Column(name = "idempotency_key", length = 255)
+    private String idempotencyKey;
+
+    @Column(name = "response_body", columnDefinition = "TEXT")
+    private String responseBody;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "state", nullable = false, length = 20)
     private ReservationState state;
