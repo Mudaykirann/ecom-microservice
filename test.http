@@ -48,6 +48,8 @@ Content-Type: application/json
   "productPrice": 10
 }
 
+
+
 ###
 @productId = {{createProduct.response.body.$.productId}}
 
@@ -57,19 +59,54 @@ Content-Type: application/json
 
 {
   "productId": {{productId}},
-  "stockQuantity": 2,
+  "stockQuantity": 20,
   "reservedQuantity": 0
 }
 
+
+
+#{   "id": 1,
+#   "productId": 1,
+#   "stockQuantity": 20,
+#   "reservedQuantity": 0,
+#   "availableQuantity": 20
+# }
+
 ###
+
+#@createOrderKey = b0c2e0d1-4572-4c0f-a0d4-0f92593cb7e1
+
+@createOrderKey1 = b0c2e0d1-4572-4c0f-a0d4-0f92593cb7e2
+@firstItemKey = 4ba671fd-a7b6-46ce-a96e-3304a38575af
+@secondItemKey = 96ca9c96-7518-43b6-80df-1166304da9ed
+# Use the same key only when replaying this logical request.
+# Change these UUIDs before starting a fresh test run.
+@createOrderKey = 6dbe2c26-fad2-4c8f-a41d-9e9fece9d792
+@addItemKey = 6a9bc948-088c-44f9-8de6-e62f4d94c082
+
+@addItemKey2 = 6a9bc948-088c-44f9-8de6-e62f4d94c092
+
 # @name createOrder
 POST http://localhost:8080/api/v1/orders
+Idempotency-Key: {{createOrderKey}}
+
+
 
 ###
 @orderId = {{createOrder.response.body.$.id}}
 
-# @name addOrderItem
-POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+# Replay order creation with the same key; expect the same order ID.
+###
+# @name createOrder2
+POST http://localhost:8080/api/v1/orders
+Idempotency-Key: {{createOrderKey1}}
+
+
+@orderId2 = {{createOrder2.response.body.$.id}}
+###
+# @name addOrderItem2
+POST http://localhost:8080/api/v1/orders/{{orderId2}}/items
+Idempotency-Key: {{secondItemKey}}
 Content-Type: application/json
 
 {
@@ -78,14 +115,62 @@ Content-Type: application/json
 }
 
 ###
-@orderItemId = {{addOrderItem.response.body.$.id}}
+@orderItemId = {{addOrderItem2.response.body.$.id}}
 
+# Replay the exact add-item request with the same key; expect the same item ID.
+###
+POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+Idempotency-Key: {{addItemKey2}}
+Content-Type: application/json
+
+{
+  "productId": {{productId}},
+  "quantity": 1
+}
+
+###
+# Replay Inventory directly with the exact downstream key and reservation details.
+# This exercises Inventory's own idempotency record, not just Order's replay cache.
+POST http://localhost:8081/api/inventory/{{productId}}/reserve
+Idempotency-Key: order-2-item-{{secondItemKey}}
+Content-Type: application/json
+
+{
+  "orderId": 2,
+  "orderItemId": 5,
+  "quantity": 1
+}
+
+###
+# Reusing the Inventory key with different details should return 409.
+POST http://localhost:8081/api/inventory/{{productId}}/reserve
+Idempotency-Key: order-{{orderId}}-item-{{addItemKey}}
+Content-Type: application/json
+
+{
+  "orderId": {{orderId}},
+  "orderItemId": {{orderItemId}},
+  "quantity": 2
+}
+
+###
+# Reusing the add-item key with a different payload should return 409.
+POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+Idempotency-Key: {{addItemKey}}
+Content-Type: application/json
+
+{
+  "productId": {{productId}},
+  "quantity": 2
+}
+
+###
 # Check: stock 2, reserved 1, available 1
 GET http://localhost:8081/api/inventory/{{productId}}
 
 ###
 # Completes the order and commits its reservation
-PATCH http://localhost:8080/api/v1/orders/{{orderId}}/status?newStatus=COMPLETED
+PATCH http://localhost:8080/api/v1/orders/2/status?newStatus=COMPLETED
 
 ###
 # Check: stock 1, reserved 0, available 1
@@ -97,10 +182,59 @@ POST http://localhost:8081/api/inventory/commit
 Content-Type: application/json
 
 {
-  "orderId": {{orderId}},
-  "orderItemId": {{orderItemId}}
+  "orderId": 2,
+  "orderItemId":5
 }
 
 ###
 # Check: still stock 1, reserved 0, available 1
 GET http://localhost:8081/api/inventory/{{productId}}
+
+
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+
+
+# Create an order. Capture its id from this response.
+POST http://localhost:8080/api/v1/orders
+Idempotency-Key: {{createOrderKey}}
+
+###
+# Replay the same create operation. Expect the same order id.
+POST http://localhost:8080/api/v1/orders
+Idempotency-Key: {{createOrderKey}}
+
+###
+# Add the first item.
+POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+Idempotency-Key: {{firstItemKey}}
+Content-Type: application/json
+
+{
+  "productId": {{productId}},
+  "quantity": 1
+}
+
+###
+# Replay the first item operation exactly. Expect the same item id.
+POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+Idempotency-Key: {{firstItemKey}}
+Content-Type: application/json
+
+{
+  "productId": {{productId}},
+  "quantity": 1
+}
+
+###
+# Add a second item operation. Use a new key.
+POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+Idempotency-Key: {{secondItemKey}}
+Content-Type: application/json
+
+{
+  "productId": {{productId}},
+  "quantity": 1
+}

@@ -103,31 +103,32 @@ public class OrderService {
 
     private <T> T claimOrFetch(String key, String operationType, String currentHash, Class<T> responseType) {
         IdempotencyId keyId = new IdempotencyId(key, operationType);
-        try {
-            template.executeWithoutResult(status -> {
-                IdempotencyRecord record = new IdempotencyRecord();
-                record.setId(keyId);
-                record.setRequestHash(currentHash);
-                record.setStatus(IdempotencyRecord.Status.IN_PROGRESS);
-                idempotencyRepository.saveAndFlush(record);
-            });
-            return null; // Lock claimed
-        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
-            IdempotencyRecord existing = idempotencyRepository.findById(keyId)
-                    .orElseThrow(() -> new IllegalStateException("Concurrent record disappeared"));
-
-            if (!existing.getRequestHash().equals(currentHash)) {
-                throw new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.CONFLICT,
-                        "Idempotency key reused with a different request payload");
-            }
-            if (existing.getStatus() == IdempotencyRecord.Status.IN_PROGRESS) {
-                throw new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.TOO_EARLY,
-                        "Request is still being processed");
-            }
-            return deserialize(existing.getResponseBody(), responseType);
+        Integer inserted = template.execute(status ->
+                idempotencyRepository.insertIfAbsent(key, operationType, currentHash));
+        if (inserted == null) {
+            throw new IllegalStateException("Failed to claim idempotency key");
         }
+        if (inserted == 1) {
+            return null; // Lock claimed
+        }
+        if (inserted != 0) {
+            throw new IllegalStateException("Unexpected result while claiming idempotency key");
+        }
+
+        IdempotencyRecord existing = idempotencyRepository.findById(keyId)
+                .orElseThrow(() -> new IllegalStateException("Concurrent idempotency record disappeared"));
+
+        if (!existing.getRequestHash().equals(currentHash)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "Idempotency key reused with a different request payload");
+        }
+        if (existing.getStatus() == IdempotencyRecord.Status.IN_PROGRESS) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.TOO_EARLY,
+                    "Request is still being processed");
+        }
+        return deserialize(existing.getResponseBody(), responseType);
     }
 
     private String serialize(Object value) {
