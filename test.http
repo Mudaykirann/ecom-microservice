@@ -39,7 +39,7 @@
 
 
 # @name createProduct
-POST http://localhost:8082/products
+POST http://localhost:9090/product
 Content-Type: application/json
 
 {
@@ -54,7 +54,7 @@ Content-Type: application/json
 @productId = {{createProduct.response.body.$.productId}}
 
 # @name createInventory
-POST http://localhost:8081/api/inventory
+POST http://localhost:9090/inventory
 Content-Type: application/json
 
 {
@@ -87,7 +87,7 @@ Content-Type: application/json
 @addItemKey2 = 6a9bc948-088c-44f9-8de6-e62f4d94c092
 
 # @name createOrder
-POST http://localhost:8080/api/v1/orders
+POST http://localhost:9090/api/v1/orders
 Idempotency-Key: {{createOrderKey}}
 
 
@@ -98,14 +98,14 @@ Idempotency-Key: {{createOrderKey}}
 # Replay order creation with the same key; expect the same order ID.
 ###
 # @name createOrder2
-POST http://localhost:8080/api/v1/orders
+POST http://localhost:9090/api/v1/orders
 Idempotency-Key: {{createOrderKey1}}
 
 
 @orderId2 = {{createOrder2.response.body.$.id}}
 ###
 # @name addOrderItem2
-POST http://localhost:8080/api/v1/orders/{{orderId2}}/items
+POST http://localhost:9090/api/v1/orders/{{orderId2}}/items
 Idempotency-Key: {{secondItemKey}}
 Content-Type: application/json
 
@@ -119,7 +119,7 @@ Content-Type: application/json
 
 # Replay the exact add-item request with the same key; expect the same item ID.
 ###
-POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+POST http://localhost:9090/api/v1/orders/{{orderId}}/items
 Idempotency-Key: {{addItemKey2}}
 Content-Type: application/json
 
@@ -131,7 +131,7 @@ Content-Type: application/json
 ###
 # Replay Inventory directly with the exact downstream key and reservation details.
 # This exercises Inventory's own idempotency record, not just Order's replay cache.
-POST http://localhost:8081/api/inventory/{{productId}}/reserve
+POST http://localhost:9090/inventory/{{productId}}/reserve
 Idempotency-Key: order-2-item-{{secondItemKey}}
 Content-Type: application/json
 
@@ -143,7 +143,7 @@ Content-Type: application/json
 
 ###
 # Reusing the Inventory key with different details should return 409.
-POST http://localhost:8081/api/inventory/{{productId}}/reserve
+POST http://localhost:9090/inventory/{{productId}}/reserve
 Idempotency-Key: order-{{orderId}}-item-{{addItemKey}}
 Content-Type: application/json
 
@@ -155,7 +155,7 @@ Content-Type: application/json
 
 ###
 # Reusing the add-item key with a different payload should return 409.
-POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+POST http://localhost:9090/api/v1/orders/{{orderId}}/items
 Idempotency-Key: {{addItemKey}}
 Content-Type: application/json
 
@@ -166,29 +166,29 @@ Content-Type: application/json
 
 ###
 # Check: stock 2, reserved 1, available 1
-GET http://localhost:8081/api/inventory/{{productId}}
+GET http://localhost:9090/inventory/{{productId}}
 
 ###
 # Completes the order and commits its reservation
-PATCH http://localhost:8080/api/v1/orders/2/status?newStatus=COMPLETED
+PATCH http://localhost:9090/api/v1/orders/{{orderId2}}/status?newStatus=COMPLETED
 
 ###
 # Check: stock 1, reserved 0, available 1
-GET http://localhost:8081/api/inventory/{{productId}}
+GET http://localhost:9090/inventory/{{productId}}
 
 ###
 # Replay the same commit directly; it should not deduct stock again
-POST http://localhost:8081/api/inventory/commit
+POST http://localhost:9090/inventory/commit
 Content-Type: application/json
 
 {
-  "orderId": 2,
-  "orderItemId":5
+  "orderId": {{orderId2}},
+  "orderItemId": {{orderItemId}}
 }
 
 ###
 # Check: still stock 1, reserved 0, available 1
-GET http://localhost:8081/api/inventory/{{productId}}
+GET http://localhost:9090/inventory/{{productId}}
 
 
 
@@ -198,17 +198,17 @@ GET http://localhost:8081/api/inventory/{{productId}}
 
 
 # Create an order. Capture its id from this response.
-POST http://localhost:8080/api/v1/orders
+POST http://localhost:9090/api/v1/orders
 Idempotency-Key: {{createOrderKey}}
 
 ###
 # Replay the same create operation. Expect the same order id.
-POST http://localhost:8080/api/v1/orders
+POST http://localhost:9090/api/v1/orders
 Idempotency-Key: {{createOrderKey}}
 
 ###
 # Add the first item.
-POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+POST http://localhost:9090/api/v1/orders/{{orderId}}/items
 Idempotency-Key: {{firstItemKey}}
 Content-Type: application/json
 
@@ -219,7 +219,7 @@ Content-Type: application/json
 
 ###
 # Replay the first item operation exactly. Expect the same item id.
-POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+POST http://localhost:9090/api/v1/orders/{{orderId}}/items
 Idempotency-Key: {{firstItemKey}}
 Content-Type: application/json
 
@@ -230,7 +230,7 @@ Content-Type: application/json
 
 ###
 # Add a second item operation. Use a new key.
-POST http://localhost:8080/api/v1/orders/{{orderId}}/items
+POST http://localhost:9090/api/v1/orders/{{orderId}}/items
 Idempotency-Key: {{secondItemKey}}
 Content-Type: application/json
 

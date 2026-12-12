@@ -258,3 +258,79 @@ The combined `POST /api/v1/orders/place/{productId}` operation also composes
 creation, item addition, and completion. Do not treat it as a verified
 successful-replay flow until its already-completed-order retry behavior is
 handled.
+
+## Order history and pending item changes
+
+The Order service can return a paginated order list, optionally filtered by
+status:
+
+```http
+GET /api/v1/orders?page=0&size=20&status=PENDING
+```
+
+`status` is optional and accepts `PENDING`, `COMPLETED`, or `FAILED`. Page
+numbers start at zero, and page sizes are limited to 100. Each result includes
+the order's items and totals, so the client does not need to fetch each order
+separately.
+
+While an order is `PENDING`, the client can change an item's quantity:
+
+```http
+PUT /api/v1/orders/{orderId}/items/{itemId}
+Idempotency-Key: <unique key for this quantity change>
+Content-Type: application/json
+
+{
+  "quantity": 3
+}
+```
+
+Increasing quantity atomically reserves only the additional units; if stock is
+insufficient, the request conflicts and the order quantity stays unchanged.
+Decreasing quantity releases the difference. The order total is recalculated
+using the item's original `priceAtPurchase`. A repeated request with the same
+key and payload replays its result.
+
+To remove an item from a pending order:
+
+```http
+DELETE /api/v1/orders/{orderId}/items/{itemId}
+Idempotency-Key: <unique key for this removal>
+```
+
+The Order service first releases the item's reservation through Inventory,
+then removes the item and recalculates the total. The response is the updated
+order. Use the same key when retrying that removal. A non-pending order cannot
+be edited or have items removed.
+
+## Inventory reservation history
+
+The Inventory service returns a paginated view of reservation records without
+exposing idempotency keys or saved response bodies:
+
+```http
+GET /inventory/reservations?page=0&size=20&orderId=101&state=RESERVED
+```
+
+Optional filters are `orderId`, `productId`, and `state` (`RESERVED`,
+`COMMITTED`, or `RELEASED`). The response contains reservation ID, order and
+item IDs, product ID, quantity, lifecycle state, and creation time. This is a
+view of reservation records and their current lifecycle state; it is not an
+audit log of every quantity adjustment.
+
+Inventory's internal quantity-adjustment endpoint is:
+
+```http
+PUT /api/inventory/reservations/{orderId}/{orderItemId}
+Idempotency-Key: <Order-generated operation key>
+Content-Type: application/json
+
+{
+  "quantity": 3
+}
+```
+
+Order calls this endpoint while processing the Order item update. The
+Inventory service persists its operation result and rejects a conflicting
+reuse of the same key. Clients should edit items through the Order endpoint
+instead of calling this Inventory endpoint directly.
