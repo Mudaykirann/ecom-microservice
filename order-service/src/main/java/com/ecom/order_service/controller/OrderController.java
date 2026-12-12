@@ -9,10 +9,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,9 +25,13 @@ import feign.FeignException;
 
 import com.ecom.order_service.dto.AddOrderItemRequest;
 import com.ecom.order_service.dto.OrderItemResponse;
+import com.ecom.order_service.dto.OrderPageResponse;
 import com.ecom.order_service.dto.OrderResponse;
+import com.ecom.order_service.dto.UpdateOrderItemRequest;
 import com.ecom.order_service.model.OrderStatus;
 import com.ecom.order_service.services.OrderService;
+
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/v1/orders")
@@ -38,6 +44,14 @@ public class OrderController {
 
     public OrderController(OrderService orderService) {
         this.orderService = orderService;
+    }
+
+    @GetMapping
+    public ResponseEntity<OrderPageResponse> listOrders(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) OrderStatus status) {
+        return ResponseEntity.ok(orderService.listOrders(page, size, status));
     }
 
     @PostMapping("/place/{productId}")
@@ -69,6 +83,23 @@ public class OrderController {
             @RequestBody AddOrderItemRequest orderItem) {
         var saved = orderService.addOrderItem(orderId, orderItem, downstreamKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+
+    @PutMapping("/{orderId}/items/{itemId}")
+    public ResponseEntity<OrderItemResponse> updateOrderItem(
+            @PathVariable Long orderId,
+            @PathVariable Long itemId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody UpdateOrderItemRequest request) {
+        return ResponseEntity.ok(orderService.updateOrderItem(orderId, itemId, request, idempotencyKey));
+    }
+
+    @DeleteMapping("/{orderId}/items/{itemId}")
+    public ResponseEntity<OrderResponse> removeOrderItem(
+            @PathVariable Long orderId,
+            @PathVariable Long itemId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        return ResponseEntity.ok(orderService.removeOrderItem(orderId, itemId, idempotencyKey));
     }
 
     @PatchMapping("/{orderId}/status")
@@ -121,7 +152,8 @@ public class OrderController {
     private boolean isInventoryReservation(FeignException ex) {
         return ex.request() != null
                 && ex.request().url().contains("/api/inventory/")
-                && ex.request().url().endsWith("/reserve");
+                && (ex.request().url().endsWith("/reserve")
+                        || ex.request().url().contains("/reservations/"));
     }
 
     public record StatusUpdateResponse(Long orderId, OrderStatus status, String message) {

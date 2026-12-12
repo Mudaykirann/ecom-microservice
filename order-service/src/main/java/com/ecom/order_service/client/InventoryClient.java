@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 
 import com.ecom.order_service.client.config.InventoryFeignClientConfig;
 import com.ecom.order_service.dto.InventoryReservationActionRequest;
+import com.ecom.order_service.dto.InventoryReservationQuantityRequest;
 import com.ecom.order_service.dto.InventoryReservationRequest;
 import com.ecom.order_service.dto.InventoryResponse;
 
@@ -35,4 +36,11 @@ public interface InventoryClient {
 
         @PostMapping("/api/inventory/release")
         InventoryResponse releaseOrderItem(@RequestBody InventoryReservationActionRequest request);
+
+        @PutMapping("/api/inventory/reservations/{orderId}/{orderItemId}")
+        InventoryResponse updateOrderItemReservation(
+                        @RequestHeader("Idempotency-Key") String idempotencyKey,
+                        @PathVariable("orderId") Long orderId,
+                        @PathVariable("orderItemId") Long orderItemId,
+                        @RequestBody InventoryReservationQuantityRequest request);
 }

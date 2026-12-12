@@ -23,6 +23,7 @@ spring:
                   - Accept
                   - Authorization
                   - Content-Type
+                  - Idempotency-Key
                 allow-credentials: false
           routes:
             - id: ecom-order-service
@@ -44,6 +45,20 @@ spring:
               filters:
                 - SetPath=/api/inventory
 
+            - id: ecom-inventory-reservation-history
+              uri: lb://ecom-inventory-service
+              predicates:
+                - Path=/inventory/reservations
+              filters:
+                - SetPath=/api/inventory/reservations
+
+            - id: ecom-inventory-reservation-update
+              uri: lb://ecom-inventory-service
+              predicates:
+                - Path=/inventory/reservations/{orderId}/{orderItemId}
+              filters:
+                - SetPath=/api/inventory/reservations/{orderId}/{orderItemId}
+
             - id: ecom-inventory-service-item
               uri: lb://ecom-inventory-service
               predicates:
@@ -61,30 +76,30 @@ spring:
             - id: ecom-inventory-service-commit
               uri: lb://ecom-inventory-service
               predicates:
-                - Path=/inventory/{id}/commit
+                - Path=/inventory/commit
               filters:
-                - SetPath=/api/inventory/{id}/commit
+                - SetPath=/api/inventory/commit
 
             - id: ecom-inventory-service-release
               uri: lb://ecom-inventory-service
               predicates:
-                - Path=/inventory/{id}/release
+                - Path=/inventory/release
               filters:
-                - SetPath=/api/inventory/{id}/release
+                - SetPath=/api/inventory/release
 
             - id: ecom-product-service-collection
               uri: lb://ecom-product-service
               predicates:
                 - Path=/product
               filters:
-                - SetPath=/api/products
+                - SetPath=/products
 
             - id: ecom-product-service-item
               uri: lb://ecom-product-service
               predicates:
                 - Path=/product/{id}
               filters:
-                - SetPath=/api/products/{id}
+                - SetPath=/products/{id}
 
 server:
   port: 9090

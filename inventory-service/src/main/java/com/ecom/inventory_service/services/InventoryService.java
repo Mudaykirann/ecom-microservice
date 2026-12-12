@@ -1,9 +1,17 @@
 package com.ecom.inventory_service.services;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.NoSuchElementException;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 import feign.FeignException;
@@ -12,12 +20,16 @@ import com.ecom.inventory_service.client.ProductClient;
 import com.ecom.inventory_service.client.dto.InventoryMapper;
 import com.ecom.inventory_service.client.dto.InventoryRequest;
 import com.ecom.inventory_service.client.dto.InventoryResponse;
+import com.ecom.inventory_service.client.dto.ReservationHistoryPageResponse;
+import com.ecom.inventory_service.client.dto.ReservationHistoryResponse;
 import com.ecom.inventory_service.client.dto.ReservationState;
 import com.ecom.inventory_service.exception.InsufficientOrMissingStockException;
 import com.ecom.inventory_service.model.Inventory;
 import com.ecom.inventory_service.model.InventoryReservation;
+import com.ecom.inventory_service.model.InventoryReservationOperation;
 import com.ecom.inventory_service.repository.InventoryRepository;
 import com.ecom.inventory_service.repository.InventoryReservationRepository;
+import com.ecom.inventory_service.repository.InventoryReservationOperationRepository;
 
 import jakarta.transaction.Transactional;
 
@@ -28,15 +40,17 @@ public class InventoryService {
     private final ProductClient productClient;
     private final InventoryMapper inventoryMapper;
     private final InventoryReservationRepository inventoryReservationRepository;
+    private final InventoryReservationOperationRepository reservationOperationRepository;
     private final ObjectMapper objectMapper;
 
     public InventoryService(InventoryRepository inventoryRepository, ProductClient productClient,
             InventoryMapper inventoryMapper, InventoryReservationRepository inventoryReservationRepository,
-            ObjectMapper objectMapper) {
+            InventoryReservationOperationRepository reservationOperationRepository, ObjectMapper objectMapper) {
         this.inventoryRepository = inventoryRepository;
         this.productClient = productClient;
         this.inventoryMapper = inventoryMapper;
         this.inventoryReservationRepository = inventoryReservationRepository;
+        this.reservationOperationRepository = reservationOperationRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -142,7 +156,7 @@ public class InventoryService {
         validatePositiveReservationReference(orderItemId, "Order item id");
 
         InventoryReservation reservation = inventoryReservationRepository
-                .findByOrderIdAndOrderItemId(orderId, orderItemId)
+                .findByOrderIdAndOrderItemIdForUpdate(orderId, orderItemId)
                 .orElseThrow(() -> new NoSuchElementException(
                         "Reservation not found for orderId: " + orderId + " and orderItemId: " + orderItemId));
 
@@ -181,7 +195,7 @@ public class InventoryService {
         validatePositiveReservationReference(orderItemId, "Order item id");
 
         InventoryReservation reservation = inventoryReservationRepository
-                .findByOrderIdAndOrderItemId(orderId, orderItemId)
+                .findByOrderIdAndOrderItemIdForUpdate(orderId, orderItemId)
                 .orElseThrow(() -> new NoSuchElementException(
                         "Reservation not found for orderId: " + orderId + " and orderItemId: " + orderItemId));
 
@@ -216,6 +230,101 @@ public class InventoryService {
     }
 
     @Transactional
+    public InventoryResponse updateReservationQuantity(
+            String idempotencyKey, Long orderId, Long orderItemId, int quantity)
+            throws InsufficientOrMissingStockException {
+        validateIdempotencyKey(idempotencyKey);
+        validatePositiveReservationReference(orderId, "Order id");
+        validatePositiveReservationReference(orderItemId, "Order item id");
+        validatePositiveQuantity(quantity);
+
+        String requestHash = hashReservationQuantityRequest(orderId, orderItemId, quantity);
+        int inserted = reservationOperationRepository.insertIfAbsent(idempotencyKey, requestHash);
+        if (inserted == 0) {
+            InventoryReservationOperation existing = reservationOperationRepository.findById(idempotencyKey)
+                    .orElseThrow(() -> new IllegalStateException("Reservation operation disappeared"));
+            if (!existing.getRequestHash().equals(requestHash)) {
+                throw new IllegalStateException("Idempotency-Key was already used with a different request");
+            }
+            if (existing.getResponseBody() == null) {
+                throw new IllegalStateException("Reservation operation is still being processed");
+            }
+            return deserializeInventoryResponse(existing.getResponseBody());
+        }
+        if (inserted != 1) {
+            throw new IllegalStateException("Unexpected result while claiming reservation operation");
+        }
+
+        InventoryReservation reservation = inventoryReservationRepository
+                .findByOrderIdAndOrderItemIdForUpdate(orderId, orderItemId)
+                .orElseThrow(() -> new NoSuchElementException(
+                        "Reservation not found for orderId: " + orderId + " and orderItemId: " + orderItemId));
+        if (reservation.getState() != ReservationState.RESERVED) {
+            throw new IllegalStateException(
+                    "Only RESERVED inventory can be adjusted for orderId: " + orderId
+                            + " and orderItemId: " + orderItemId);
+        }
+
+        int difference = quantity - reservation.getQuantity();
+        if (difference > 0) {
+            int updatedRows = inventoryRepository.reserveStock(reservation.getProductId(), difference);
+            if (updatedRows == 0) {
+                throw new InsufficientOrMissingStockException(reservation.getProductId(), difference);
+            }
+        } else if (difference < 0) {
+            int updatedRows = inventoryRepository.releaseReservedStock(reservation.getProductId(), -difference);
+            if (updatedRows == 0) {
+                throw new IllegalStateException("Reserved inventory could not be reduced safely");
+            }
+        }
+
+        reservation.setQuantity(quantity);
+        inventoryReservationRepository.save(reservation);
+
+        InventoryResponse response = inventoryMapper.toResponse(findInventory(reservation.getProductId()));
+        InventoryReservationOperation operation = reservationOperationRepository.findById(idempotencyKey)
+                .orElseThrow(() -> new IllegalStateException("Reservation operation record disappeared"));
+        operation.setResponseBody(serialize(response));
+        reservationOperationRepository.save(operation);
+        return response;
+    }
+
+    public ReservationHistoryPageResponse getReservationHistory(
+            Long orderId, Long productId, ReservationState state, int page, int size) {
+        if (orderId != null) {
+            validatePositiveReservationReference(orderId, "Order id");
+        }
+        if (productId != null) {
+            validatePositiveReservationReference(productId, "Product id");
+        }
+        validatePage(page, size);
+        Page<InventoryReservation> result = inventoryReservationRepository.search(
+                orderId,
+                productId,
+                state,
+                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")
+                        .and(Sort.by(Sort.Direction.DESC, "reservationId"))));
+
+        List<ReservationHistoryResponse> reservations = result.getContent().stream()
+                .map(reservation -> new ReservationHistoryResponse(
+                        reservation.getReservationId(),
+                        reservation.getOrderId(),
+                        reservation.getOrderItemId(),
+                        reservation.getProductId(),
+                        reservation.getQuantity(),
+                        reservation.getState(),
+                        reservation.getCreatedAt()))
+                .toList();
+
+        return new ReservationHistoryPageResponse(
+                reservations,
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements(),
+                result.getTotalPages());
+    }
+
+    @Transactional
     public boolean delete(Long id) {
         if (inventoryRepository.existsById(id)) {
             inventoryRepository.deleteById(id);
@@ -244,6 +353,33 @@ public class InventoryService {
     private void validatePositiveQuantity(int quantity) {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Reservation quantity must be greater than zero");
+        }
+    }
+
+    private void validatePage(int page, int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page must not be negative");
+        }
+        if (size < 1 || size > 100) {
+            throw new IllegalArgumentException("Page size must be between 1 and 100");
+        }
+    }
+
+    private String hashReservationQuantityRequest(Long orderId, Long orderItemId, int quantity) {
+        String request = orderId + ":" + orderItemId + ":" + quantity;
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(request.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    }
+
+    private InventoryResponse deserializeInventoryResponse(String responseBody) {
+        try {
+            return objectMapper.readValue(responseBody, InventoryResponse.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to read saved reservation operation response", e);
         }
     }
 

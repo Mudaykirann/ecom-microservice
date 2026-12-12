@@ -4,8 +4,13 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.stream.Collectors;
 
 import jakarta.transaction.Transactional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -13,11 +18,14 @@ import com.ecom.order_service.client.InventoryClient;
 import com.ecom.order_service.client.ProductClient;
 import com.ecom.order_service.dto.AddOrderItemRequest;
 import com.ecom.order_service.dto.InventoryReservationActionRequest;
+import com.ecom.order_service.dto.InventoryReservationQuantityRequest;
 import com.ecom.order_service.dto.InventoryReservationRequest;
 import com.ecom.order_service.dto.OrderItemResponse;
 import com.ecom.order_service.dto.OrderMapper;
+import com.ecom.order_service.dto.OrderPageResponse;
 import com.ecom.order_service.dto.OrderResponse;
 import com.ecom.order_service.dto.RequestHasher;
+import com.ecom.order_service.dto.UpdateOrderItemRequest;
 import com.ecom.order_service.model.IdempotencyId;
 import com.ecom.order_service.model.IdempotencyRecord;
 import com.ecom.order_service.model.Order;
@@ -232,9 +240,134 @@ public class OrderService {
         }
     }
 
+    public OrderPageResponse listOrders(int page, int size, OrderStatus status) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page must not be negative");
+        }
+        if (size < 1 || size > 100) {
+            throw new IllegalArgumentException("Page size must be between 1 and 100");
+        }
+
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
+        Page<Order> result = status == null
+                ? orderRepository.findAll(pageable)
+                : orderRepository.findByStatus(status, pageable);
+        List<Long> orderIds = result.getContent().stream().map(Order::getId).toList();
+        List<OrderItem> items = orderIds.isEmpty()
+                ? List.of()
+                : orderItemRepository.findByOrderIdIn(orderIds);
+        Map<Long, List<OrderItemResponse>> itemsByOrder = items
+                .stream()
+                .collect(Collectors.groupingBy(
+                        OrderItem::getOrderId,
+                        Collectors.mapping(orderMapper::toOrderItemResponse, Collectors.toList())));
+        List<OrderResponse> orders = result.getContent().stream()
+                .map(order -> orderMapper.toOrderResponse(
+                        order, itemsByOrder.getOrDefault(order.getId(), List.of())))
+                .toList();
+
+        return new OrderPageResponse(
+                orders,
+                result.getNumber(),
+                result.getSize(),
+                result.getTotalElements(),
+                result.getTotalPages());
+    }
+
+    public OrderItemResponse updateOrderItem(
+            Long orderId, Long itemId, UpdateOrderItemRequest request, String idempotencyKey) {
+        validateItemChangeRequest(orderId, itemId, idempotencyKey);
+        if (request == null) {
+            throw new IllegalArgumentException("Order item quantity is required");
+        }
+        if (request.quantity() <= 0) {
+            throw new IllegalArgumentException("Quantity must be greater than zero");
+        }
+
+        String requestHash = requestHasher.hash(Map.of(
+                "orderId", orderId,
+                "itemId", itemId,
+                "quantity", request.quantity()));
+        OrderItemResponse cachedResponse = claimOrFetch(
+                idempotencyKey, "UPDATE_ITEM", requestHash, OrderItemResponse.class);
+        if (cachedResponse != null) {
+            return cachedResponse;
+        }
+
+        try {
+            OrderItemResponse response = template.execute(status -> {
+                Order order = orderRepository.findByIdForUpdate(orderId)
+                        .orElseThrow(() -> new NoSuchElementException("Order not found with id: " + orderId));
+                requirePendingOrder(order);
+                OrderItem item = orderItemRepository.findByIdAndOrderId(itemId, orderId)
+                        .orElseThrow(() -> new NoSuchElementException(
+                                "Order item not found with id: " + itemId + " for order: " + orderId));
+
+                String downstreamKey = downstreamItemOperationKey(orderId, itemId, idempotencyKey, "update");
+                inventoryClient.updateOrderItemReservation(
+                        downstreamKey,
+                        orderId,
+                        itemId,
+                        new InventoryReservationQuantityRequest(request.quantity()));
+
+                item.setQuantity(request.quantity());
+                OrderItem updatedItem = orderItemRepository.save(item);
+                recalculateTotalAmount(orderId);
+                OrderItemResponse result = orderMapper.toOrderItemResponse(updatedItem);
+                completeIdempotencyRecord(idempotencyKey, "UPDATE_ITEM", result, 200);
+                return result;
+            });
+            if (response == null) {
+                throw new IllegalStateException("Failed to update order item");
+            }
+            return response;
+        } catch (Exception e) {
+            clearIdempotencyRecord(idempotencyKey, "UPDATE_ITEM");
+            throw e;
+        }
+    }
+
+    public OrderResponse removeOrderItem(Long orderId, Long itemId, String idempotencyKey) {
+        validateItemChangeRequest(orderId, itemId, idempotencyKey);
+
+        String requestHash = requestHasher.hash(Map.of("orderId", orderId, "itemId", itemId));
+        OrderResponse cachedResponse = claimOrFetch(
+                idempotencyKey, "DELETE_ITEM", requestHash, OrderResponse.class);
+        if (cachedResponse != null) {
+            return cachedResponse;
+        }
+
+        try {
+            OrderResponse response = template.execute(status -> {
+                Order order = orderRepository.findByIdForUpdate(orderId)
+                        .orElseThrow(() -> new NoSuchElementException("Order not found with id: " + orderId));
+                requirePendingOrder(order);
+                OrderItem item = orderItemRepository.findByIdAndOrderId(itemId, orderId)
+                        .orElseThrow(() -> new NoSuchElementException(
+                                "Order item not found with id: " + itemId + " for order: " + orderId));
+
+                inventoryClient.releaseOrderItem(
+                        new InventoryReservationActionRequest(orderId, itemId));
+                orderItemRepository.delete(item);
+                recalculateTotalAmount(orderId);
+
+                OrderResponse result = getOrder(orderId);
+                completeIdempotencyRecord(idempotencyKey, "DELETE_ITEM", result, 200);
+                return result;
+            });
+            if (response == null) {
+                throw new IllegalStateException("Failed to remove order item");
+            }
+            return response;
+        } catch (Exception e) {
+            clearIdempotencyRecord(idempotencyKey, "DELETE_ITEM");
+            throw e;
+        }
+    }
+
     @Transactional
     public String updateOrderStatus(Long orderId, OrderStatus newStatus) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new NoSuchElementException("Order not found with id: " + orderId));
 
         if (newStatus == null || (newStatus != OrderStatus.COMPLETED && newStatus != OrderStatus.FAILED)) {
@@ -262,6 +395,46 @@ public class OrderService {
         order.setStatus(newStatus);
         orderRepository.save(order);
         return "Status has been changed to " + newStatus;
+    }
+
+    private void validateItemChangeRequest(Long orderId, Long itemId, String idempotencyKey) {
+        if (orderId == null || orderId <= 0 || itemId == null || itemId <= 0) {
+            throw new IllegalArgumentException("Order id and order item id must be greater than zero");
+        }
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new IllegalArgumentException("Idempotency-Key header is required");
+        }
+        if (idempotencyKey.length() > 255) {
+            throw new IllegalArgumentException("Idempotency-Key must not exceed 255 characters");
+        }
+    }
+
+    private void requirePendingOrder(Order order) {
+        if (order.getStatus() != OrderStatus.PENDING) {
+            throw new IllegalStateException("Cannot change items on an order with status: " + order.getStatus());
+        }
+    }
+
+    private String downstreamItemOperationKey(Long orderId, Long itemId, String idempotencyKey, String operation) {
+        String keyHash = requestHasher.hash(Map.of("idempotencyKey", idempotencyKey));
+        return "order-" + orderId + "-item-" + itemId + "-" + operation + "-" + keyHash;
+    }
+
+    private void completeIdempotencyRecord(String key, String operationType, Object response, int status) {
+        template.executeWithoutResult(transactionStatus -> {
+            IdempotencyId keyId = new IdempotencyId(key, operationType);
+            IdempotencyRecord record = idempotencyRepository.findById(keyId)
+                    .orElseThrow(() -> new IllegalStateException("Idempotency record missing"));
+            record.setStatus(IdempotencyRecord.Status.COMPLETED);
+            record.setResponseStatus(status);
+            record.setResponseBody(serialize(response));
+            idempotencyRepository.save(record);
+        });
+    }
+
+    private void clearIdempotencyRecord(String key, String operationType) {
+        template.executeWithoutResult(
+                transactionStatus -> idempotencyRepository.deleteById(new IdempotencyId(key, operationType)));
     }
 
     public OrderResponse getOrder(Long orderId) {
