@@ -1,80 +1,12 @@
 spring:
   application:
     name: ecom-order-service
-  datasource:
-    url: jdbc:postgresql://localhost:5432/orders_db
-    driver-class-name: org.postgresql.Driver
-    username: postgres
-    password: root
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    show-sql: true
-    properties:
-      hibernate: 
-        dialect: org.hibernate.dialect.PostgreSQLDialect
-
-server:
-  port: 8080
-
-logging:
-  file:
-    name: logs/order-service.log
-  level:
-    com.ecom.order_service.client: debug
-    
-
-eureka:
-  client:
-    register-with-eureka: true
-    fetch-registry: true
-    registry-fetch-interval-seconds: 10
-    service-url:
-      defaultZone: http://localhost:8761/eureka
-  instance:
-    prefer-ip-address: true
-    lease-renewal-interval-in-seconds: 10
-
-resilience4j:
-  ratelimiter:
-    instances:
-      inventoryServiceRateLimiter:
-        limit-for-period: 2
-        limit-refresh-period: 10s
-        timeout-duration: 0s
-
-  TimeLimiter:
-    instances:
-      inventoryServiceTimeLimiter:
-        timeout-duration: 5s
-        cancel-running-future: true
-
-  CircuitBreaker:
-    instances:
-      inventoryServiceCircuitBreaker:
-
-      #sliding window type can be COUNT_BASED or TIME_BASED
-        sliding-window-type: COUNT_BASED
-        sliding-window-size: 6
-        minimum-number-of-calls: 1
-
-        #failure threshold in percentage, if the failure rate is equal or greater than this value, the circuit breaker will open
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 20s
-
-
-        #half open configuration, when the circuit breaker is in half open state, it will allow a certain number of calls to pass through, if they are successful, the circuit breaker will close
-        permitted-number-of-calls-in-half-open-state: 3
-        max-wait-duration-in-half-open-state: 5s
-        automatic-transition-from-open-to-half-open-enabled: true
-
-management:
-  tracing:
-    sampling:
-      probability: 1.0
-  
-  opentelemetry:
-    tracing:
-      export:
-        otlp:
-          endpoint: http://localhost:4318/v1/traces
+  config:
+    import:
+      - optional:file:${ENV_FILE_PATH:${user.dir}/.env}[.properties]
+      - optional:file:${ENV_FILE_PATH:${user.dir}/../.env}[.properties]
+      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  cloud:
+    config:
+      fail-fast: true
+      profile: ${spring.profiles.active:local}

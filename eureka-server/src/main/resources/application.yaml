@@ -1,13 +1,12 @@
 spring:
   application:
     name: eureka-server
-server:
-  port: 8761
-eureka:
-  client:
-    register-with-eureka: false
-    fetch-registry: false
-  
-logging:
-  file:
-    name: logs/eureka-server.log
+  config:
+    import:
+      - optional:file:${ENV_FILE_PATH:${user.dir}/.env}[.properties]
+      - optional:file:${ENV_FILE_PATH:${user.dir}/../.env}[.properties]
+      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  cloud:
+    config:
+      fail-fast: true
+      profile: ${spring.profiles.active:local}
