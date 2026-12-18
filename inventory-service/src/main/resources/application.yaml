@@ -1,45 +1,12 @@
 spring:
   application:
     name: ecom-inventory-service
-  datasource:
-    url: jdbc:postgresql://localhost:5432/inventory_db
-    driver-class-name: org.postgresql.Driver
-    username: postgres
-    password: root
-  jpa:
-    hibernate:
-      ddl-auto: validate
-    show-sql: true
-    properties:
-      hibernate: 
-        dialect: org.hibernate.dialect.PostgreSQLDialect
-
-server:
-  port: 8081
-
-eureka:
-  client:
-    register-with-eureka: true
-    fetch-registry: true
-    registry-fetch-interval-seconds: 10
-    service-url:
-      defaultZone: http://localhost:8761/eureka
-  instance:
-    prefer-ip-address: true
-    lease-renewal-interval-in-seconds: 10
-
-management:
-  tracing:
-    sampling:
-      probability: 1.0
-  
-  opentelemetry:
-    tracing:
-      export:
-        otlp:
-          endpoint: http://otel-collector:4318/v1/metrics
-
-
-logging:
-  file:
-    name: logs/inventory-service.log
+  config:
+    import:
+      - optional:file:${ENV_FILE_PATH:${user.dir}/.env}[.properties]
+      - optional:file:${ENV_FILE_PATH:${user.dir}/../.env}[.properties]
+      - configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  cloud:
+    config:
+      fail-fast: true
+      profile: ${spring.profiles.active:local}

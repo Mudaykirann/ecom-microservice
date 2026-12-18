@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: ecom-order-service
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/orders_db
+    driver-class-name: org.postgresql.Driver
+    username: ${POSTGRES_USERNAME}
+    password: ${POSTGRES_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+server:
+  port: 8080
+
+logging:
+  file:
+    name: logs/order-service.log
+  level:
+    com.ecom.order_service.client: debug
+
+resilience4j:
+  ratelimiter:
+    instances:
+      inventoryServiceRateLimiter:
+        limit-for-period: 2
+        limit-refresh-period: 10s
+        timeout-duration: 0s
+
+  TimeLimiter:
+    instances:
+      inventoryServiceTimeLimiter:
+        timeout-duration: 5s
+        cancel-running-future: true
+
+  CircuitBreaker:
+    instances:
+      inventoryServiceCircuitBreaker:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 6
+        minimum-number-of-calls: 1
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 20s
+        permitted-number-of-calls-in-half-open-state: 3
+        max-wait-duration-in-half-open-state: 5s
+        automatic-transition-from-open-to-half-open-enabled: true
+
+app:
+  feign:
+    inventory:
+      connect-timeout: 3s
+      read-timeout: 5s
+      follow-redirects: true

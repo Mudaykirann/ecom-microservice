@@ -12,6 +12,7 @@
     <packaging>pom</packaging>
 
     <modules>
+        <module>config-server</module>
         <module>order-service</module>
         <module>product-service</module>
         <module>inventory-service</module>

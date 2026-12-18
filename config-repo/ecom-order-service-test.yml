@@ -1,0 +1,18 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_TEST_HOST:localhost}:${POSTGRES_TEST_PORT:5432}/orders_test_db
+    username: ${POSTGRES_TEST_USERNAME}
+    password: ${POSTGRES_TEST_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: none
+
+server:
+  port: 0
+
+app:
+  feign:
+    inventory:
+      connect-timeout: 1s
+      read-timeout: 2s
+      follow-redirects: true

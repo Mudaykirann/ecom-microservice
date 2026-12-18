@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: config-server
+  profiles:
+    active: native
+  config:
+    import:
+      - optional:file:${ENV_FILE_PATH:${user.dir}/.env}[.properties]
+      - optional:file:${ENV_FILE_PATH:${user.dir}/../.env}[.properties]
+  cloud:
+    config:
+      server:
+        native:
+          search-locations:
+            - file:${CONFIG_REPO_PATH:${user.dir}/config-repo}
+            - file:${user.dir}/../config-repo
+
+server:
+  port: 8888
