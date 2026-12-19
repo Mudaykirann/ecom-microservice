@@ -3,3 +3,9 @@ BACKEND_MICROSERVICES_ROADMAP.md
 eureka-server/logs/
 service-documentation.txt
 .env
+
+# Log files and JVM crash/replay logs
+*.log
+hs_err_pid*.log
+replay_pid*.log
+logs/

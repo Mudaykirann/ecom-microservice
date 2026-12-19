@@ -1,0 +1,29 @@
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origins:
+                  - http://localhost:5173
+                  - http://127.0.0.1:5173
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+gateway:
+  discovery:
+    order-service-uri: lb://ecom-order-service
+    inventory-service-uri: lb://ecom-inventory-service
+    product-service-uri: lb://ecom-product-service
+
+eureka:
+  client:
+    enabled: true
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+    

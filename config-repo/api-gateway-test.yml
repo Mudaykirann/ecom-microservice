@@ -1,2 +1,8 @@
 server:
   port: 0
+
+gateway:
+  discovery:
+    order-service-uri: lb://ecom-order-service
+    inventory-service-uri: lb://ecom-inventory-service
+    product-service-uri: lb://ecom-product-service
