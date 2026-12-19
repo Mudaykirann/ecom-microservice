@@ -177,8 +177,9 @@ PATCH http://localhost:9090/api/v1/orders/{{orderId2}}/status?newStatus=COMPLETE
 GET http://localhost:9090/inventory/{{productId}}
 
 ###
-# Replay the same commit directly; it should not deduct stock again
-POST http://localhost:9090/inventory/commit
+# Replay the same commit directly against the internal inventory service;
+# this operation is intentionally not exposed through the API gateway.
+POST http://localhost:8081/api/inventory/commit
 Content-Type: application/json
 
 {
