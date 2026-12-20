@@ -13,3 +13,11 @@ eureka:
 logging:
   file:
     name: logs/eureka-server.log
+
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: "readinessState,ping"

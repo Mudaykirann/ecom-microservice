@@ -55,3 +55,12 @@ app:
       connect-timeout: 3s
       read-timeout: 5s
       follow-redirects: true
+
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: "readinessState,ping,db"
+

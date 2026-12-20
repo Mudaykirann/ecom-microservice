@@ -1,7 +1,12 @@
+server:
+  port: 8888
+  shutdown: graceful
 
 spring:
   application:
     name: config-server
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   profiles:
     active: native
   config:
@@ -16,5 +21,30 @@ spring:
             - file:${CONFIG_REPO_PATH:${user.dir}/config-repo}
             - file:${user.dir}/../config-repo
 
-server:
-  port: 8888
+management:
+  endpoints:
+    access:
+      default: none
+    web:
+      exposure:
+        include: health,info,metrics
+
+  endpoint:
+    health:
+      access: read-only
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+        add-additional-paths: true
+      group:
+        liveness:
+          include: livenessState,ping
+        readiness:
+          include: readinessState,ping
+
+    info:
+      access: read-only
+
+    metrics:
+      access: read-only

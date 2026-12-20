@@ -20,3 +20,11 @@ server:
 logging:
   file:
     name: logs/inventory-service.log
+
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: "readinessState,ping,db"
