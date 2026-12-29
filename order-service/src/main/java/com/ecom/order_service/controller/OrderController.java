@@ -7,6 +7,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -50,38 +53,43 @@ public class OrderController {
     public ResponseEntity<OrderPageResponse> listOrders(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) OrderStatus status) {
-        return ResponseEntity.ok(orderService.listOrders(page, size, status));
+            @RequestParam(required = false) OrderStatus status,
+            @AuthenticationPrincipal Jwt jwt) {
+        String subject = requireSubject(jwt);
+        return ResponseEntity.ok(orderService.listOrders(page, size, status, subject));
     }
 
     @PostMapping("/place/{productId}")
     public ResponseEntity<String> placeOrder(
             @PathVariable Long productId,
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        String result = orderService.placeOrder(productId, idempotencyKey);
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @AuthenticationPrincipal Jwt jwt) {
+        String result = orderService.placeOrder(productId, idempotencyKey, requireSubject(jwt));
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 
     @PostMapping
     public ResponseEntity<OrderResponse> createOrder(
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        OrderResponse created = orderService.createOrder(idempotencyKey);
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @AuthenticationPrincipal Jwt jwt) {
+        OrderResponse created = orderService.createOrder(idempotencyKey, requireSubject(jwt));
         return ResponseEntity
                 .created(URI.create("/api/v1/orders/" + created.id()))
                 .body(created);
     }
 
     @GetMapping("/{orderId}")
-    public ResponseEntity<OrderResponse> getOrder(@PathVariable Long orderId) {
-        return ResponseEntity.ok(orderService.getOrder(orderId));
+    public ResponseEntity<OrderResponse> getOrder(@PathVariable Long orderId, @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(orderService.getOrder(orderId, requireSubject(jwt)));
     }
 
     @PostMapping("/{orderId}/items")
     public ResponseEntity<OrderItemResponse> addOrderItem(
             @PathVariable Long orderId,
             @RequestHeader("Idempotency-Key") String downstreamKey,
-            @RequestBody AddOrderItemRequest orderItem) {
-        var saved = orderService.addOrderItem(orderId, orderItem, downstreamKey);
+            @Valid @RequestBody AddOrderItemRequest orderItem,
+            @AuthenticationPrincipal Jwt jwt) {
+        var saved = orderService.addOrderItem(orderId, orderItem, downstreamKey, requireSubject(jwt));
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
@@ -90,23 +98,27 @@ public class OrderController {
             @PathVariable Long orderId,
             @PathVariable Long itemId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody UpdateOrderItemRequest request) {
-        return ResponseEntity.ok(orderService.updateOrderItem(orderId, itemId, request, idempotencyKey));
+            @Valid @RequestBody UpdateOrderItemRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity
+                .ok(orderService.updateOrderItem(orderId, itemId, request, idempotencyKey, requireSubject(jwt)));
     }
 
     @DeleteMapping("/{orderId}/items/{itemId}")
     public ResponseEntity<OrderResponse> removeOrderItem(
             @PathVariable Long orderId,
             @PathVariable Long itemId,
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        return ResponseEntity.ok(orderService.removeOrderItem(orderId, itemId, idempotencyKey));
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(orderService.removeOrderItem(orderId, itemId, idempotencyKey, requireSubject(jwt)));
     }
 
     @PatchMapping("/{orderId}/status")
     public ResponseEntity<StatusUpdateResponse> updateOrderStatus(
             @PathVariable Long orderId,
-            @RequestParam("newStatus") OrderStatus newStatus) {
-        String message = orderService.updateOrderStatus(orderId, newStatus);
+            @RequestParam("newStatus") OrderStatus newStatus,
+            @AuthenticationPrincipal Jwt jwt) {
+        String message = orderService.updateOrderStatus(orderId, newStatus, requireSubject(jwt));
         return ResponseEntity.ok(new StatusUpdateResponse(orderId, newStatus, message));
     }
 
@@ -160,5 +172,16 @@ public class OrderController {
     }
 
     public record ErrorResponse(int status, String message) {
+    }
+
+    private String requireSubject(Jwt jwt) {
+        if (jwt == null) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        String subject = jwt.getSubject();
+        if (subject == null || subject.isBlank()) {
+            throw new AccessDeniedException("JWT missing required 'sub' claim");
+        }
+        return subject;
     }
 }
