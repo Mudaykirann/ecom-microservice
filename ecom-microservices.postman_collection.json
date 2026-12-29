@@ -1,0 +1,348 @@
+{
+  "info": {
+    "_postman_id": "943c0a02-d0f9-4b7e-8aa1-e477cdde33e5",
+    "name": "Ecom Microservices",
+    "description": "Direct product, inventory, and order-service endpoints. Configure Alice and Bob OAuth tokens in Postman, then use the collection OAuth variables.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "keycloakBaseUrl", "value": "http://localhost:8180" },
+    { "key": "realm", "value": "ecom-realm" },
+    { "key": "clientId", "value": "ecom-frontend" },
+    { "key": "callbackUrl", "value": "https://oauth.pstmn.io/v1/browser-callback" },
+    { "key": "productServiceUrl", "value": "http://localhost:8082" },
+    { "key": "inventoryServiceUrl", "value": "http://localhost:8081" },
+    { "key": "orderServiceUrl", "value": "http://localhost:8080" },
+    { "key": "productId", "value": "1" },
+    { "key": "inventoryId", "value": "1" },
+    { "key": "orderId", "value": "1" },
+    { "key": "orderItemId", "value": "1" },
+    { "key": "aliceOrderId", "value": "" },
+    { "key": "aliceItemId", "value": "" }
+  ],
+  "auth": {
+    "type": "oauth2",
+    "oauth2": [
+      { "key": "grant_type", "value": "authorization_code_with_pkce", "type": "string" },
+      { "key": "challengeAlgorithm", "value": "S256", "type": "string" },
+      { "key": "authUrl", "value": "{{keycloakBaseUrl}}/realms/{{realm}}/protocol/openid-connect/auth", "type": "string" },
+      { "key": "accessTokenUrl", "value": "{{keycloakBaseUrl}}/realms/{{realm}}/protocol/openid-connect/token", "type": "string" },
+      { "key": "clientId", "value": "{{clientId}}", "type": "string" },
+      { "key": "clientSecret", "value": "", "type": "string" },
+      { "key": "scope", "value": "openid profile", "type": "string" },
+      { "key": "redirect_uri", "value": "{{callbackUrl}}", "type": "string" },
+      { "key": "useBrowser", "value": true, "type": "boolean" },
+      { "key": "addTokenTo", "value": "header", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "Product Service",
+      "item": [
+        {
+          "name": "Create product",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productName\": \"Mouse Pad\",\n  \"productDescription\": \"Electronic mouse pad\",\n  \"productPrice\": 10\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{productServiceUrl}}/products"
+          }
+        },
+        {
+          "name": "Get all products",
+          "request": { "method": "GET", "header": [], "url": "{{productServiceUrl}}/products" }
+        },
+        {
+          "name": "Get product by ID",
+          "request": { "method": "GET", "header": [], "url": "{{productServiceUrl}}/products/{{productId}}" }
+        },
+        {
+          "name": "Update product",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productName\": \"Updated Mouse Pad\",\n  \"productDescription\": \"Updated description\",\n  \"productPrice\": 15\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{productServiceUrl}}/products/{{productId}}"
+          }
+        },
+        {
+          "name": "Delete product",
+          "request": { "method": "DELETE", "header": [], "url": "{{productServiceUrl}}/products/{{productId}}" }
+        }
+      ]
+    },
+    {
+      "name": "Inventory Service",
+      "item": [
+        {
+          "name": "Create inventory",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"stockQuantity\": 20,\n  \"reservedQuantity\": 0\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{inventoryServiceUrl}}/api/inventory"
+          }
+        },
+        {
+          "name": "Check inventory",
+          "request": { "method": "GET", "header": [], "url": "{{inventoryServiceUrl}}/api/inventory/{{productId}}" }
+        },
+        {
+          "name": "Update inventory",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"stockQuantity\": 50,\n  \"reservedQuantity\": 0\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{inventoryServiceUrl}}/api/inventory/{{productId}}"
+          }
+        },
+        {
+          "name": "Reserve stock",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "reserve-order-001" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": {{orderId}},\n  \"orderItemId\": {{orderItemId}},\n  \"quantity\": 2\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{inventoryServiceUrl}}/api/inventory/{{productId}}/reserve"
+          }
+        },
+        {
+          "name": "Commit reservation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": {{orderId}},\n  \"orderItemId\": {{orderItemId}}\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{inventoryServiceUrl}}/api/inventory/commit"
+          }
+        },
+        {
+          "name": "Release reservation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": {{orderId}},\n  \"orderItemId\": {{orderItemId}}\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{inventoryServiceUrl}}/api/inventory/release"
+          }
+        },
+        {
+          "name": "Update reservation quantity",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "update-reservation-001" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 3\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{inventoryServiceUrl}}/api/inventory/reservations/{{orderId}}/{{orderItemId}}"
+          }
+        },
+        {
+          "name": "Get reservation history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{inventoryServiceUrl}}/api/inventory/reservations?orderId={{orderId}}&productId={{productId}}&state=RESERVED&page=0&size=20",
+              "host": ["{{inventoryServiceUrl}}"],
+              "path": ["api", "inventory", "reservations"],
+              "query": [
+                { "key": "orderId", "value": "{{orderId}}" },
+                { "key": "productId", "value": "{{productId}}" },
+                { "key": "state", "value": "RESERVED" },
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete inventory",
+          "request": { "method": "DELETE", "header": [], "url": "{{inventoryServiceUrl}}/api/inventory/{{inventoryId}}" }
+        }
+      ]
+    },
+    {
+      "name": "Order Service",
+      "item": [
+        {
+          "name": "Create order",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "alice-order-001" }
+            ],
+            "body": { "mode": "raw", "raw": "", "options": { "raw": { "language": "json" } } },
+            "url": "{{orderServiceUrl}}/api/v1/orders"
+          }
+        },
+        {
+          "name": "Place order",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Idempotency-Key", "value": "place-order-001" }],
+            "url": "{{orderServiceUrl}}/api/v1/orders/place/{{productId}}"
+          }
+        },
+        {
+          "name": "List orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{orderServiceUrl}}/api/v1/orders?page=0&size=20&status=PENDING",
+              "host": ["{{orderServiceUrl}}"],
+              "path": ["api", "v1", "orders"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "20" },
+                { "key": "status", "value": "PENDING" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get order by ID",
+          "request": { "method": "GET", "header": [], "url": "{{orderServiceUrl}}/api/v1/orders/{{orderId}}" }
+        },
+        {
+          "name": "Add order item",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "alice-add-item-001" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": {{productId}},\n  \"quantity\": 2\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{orderServiceUrl}}/api/v1/orders/{{orderId}}/items"
+          }
+        },
+        {
+          "name": "Update order item",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "alice-update-item-001" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 3\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{orderServiceUrl}}/api/v1/orders/{{orderId}}/items/{{orderItemId}}"
+          }
+        },
+        {
+          "name": "Delete order item",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Idempotency-Key", "value": "alice-delete-item-001" }],
+            "url": "{{orderServiceUrl}}/api/v1/orders/{{orderId}}/items/{{orderItemId}}"
+          }
+        },
+        {
+          "name": "Update order status",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{orderServiceUrl}}/api/v1/orders/{{orderId}}/status?newStatus=COMPLETED",
+              "host": ["{{orderServiceUrl}}"],
+              "path": ["api", "v1", "orders", "{{orderId}}", "status"],
+              "query": [{ "key": "newStatus", "value": "COMPLETED" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "API Gateway",
+      "description": "Only routes declared in api-gateway.yml are included.",
+      "item": [
+        {
+          "name": "Gateway list orders",
+          "request": { "method": "GET", "header": [], "url": "http://localhost:9090/api/v1/orders?page=0&size=20" }
+        },
+        {
+          "name": "Gateway get order",
+          "request": { "method": "GET", "header": [], "url": "http://localhost:9090/api/v1/orders/{{orderId}}" }
+        },
+        {
+          "name": "Gateway create order",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Idempotency-Key", "value": "gateway-order-001" }],
+            "url": "http://localhost:9090/api/v1/orders"
+          }
+        },
+        {
+          "name": "Gateway product collection",
+          "request": { "method": "GET", "header": [], "url": "http://localhost:9090/product" }
+        },
+        {
+          "name": "Gateway product by ID",
+          "request": { "method": "GET", "header": [], "url": "http://localhost:9090/product/{{productId}}" }
+        },
+        {
+          "name": "Gateway inventory collection",
+          "request": { "method": "GET", "header": [], "url": "http://localhost:9090/inventory" }
+        },
+        {
+          "name": "Gateway inventory by product ID",
+          "request": { "method": "GET", "header": [], "url": "http://localhost:9090/inventory/{{productId}}" }
+        },
+        {
+          "name": "Gateway reservation history",
+          "request": { "method": "GET", "header": [], "url": "http://localhost:9090/inventory/reservations?page=0&size=20" }
+        },
+        {
+          "name": "Gateway place order",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Idempotency-Key", "value": "gateway-place-order-001" }],
+            "url": "http://localhost:9090/order/{{productId}}"
+          }
+        }
+      ]
+    }
+  ]
+}

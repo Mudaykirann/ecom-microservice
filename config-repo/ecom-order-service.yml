@@ -1,6 +1,11 @@
 spring:
   application:
     name: ecom-order-service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/ecom-realm}
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/orders_db
     driver-class-name: org.postgresql.Driver
@@ -49,7 +54,11 @@ resilience4j:
         max-wait-duration-in-half-open-state: 5s
         automatic-transition-from-open-to-half-open-enabled: true
 
+
 app:
+  security:
+    jwt:
+      expected-audience: ${JWT_EXPECTED_AUDIENCE:ecom-api}
   feign:
     inventory:
       connect-timeout: 3s

@@ -34,4 +34,7 @@ public class Order {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal totalAmount;
 
+    @Column(name = "owner_subject", length = 255)
+    private String ownerSubject;
+
 }
